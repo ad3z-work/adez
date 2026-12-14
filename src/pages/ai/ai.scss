@@ -1,0 +1,51 @@
+.ai-trading {
+    max-width: 104rem;
+    margin-inline: auto;
+    padding: clamp(1.6rem, 3vw, 4rem);
+    color: var(--text-prominent);
+    font-size: 1.4rem;
+
+    h1 { font-size: clamp(2.6rem, 4vw, 3.4rem); }
+    h2 { font-size: 1.8rem; }
+    p { margin-block: 0.8rem; line-height: 1.5; }
+
+    &__grid {
+        display: grid;
+        grid-template-columns: minmax(23rem, 0.85fr) minmax(0, 2fr);
+        gap: 2.4rem;
+        margin-top: 2rem;
+    }
+
+    &__settings, &__results {
+        padding: 1.6rem;
+        border: 1px solid var(--border-normal);
+        border-radius: 0.8rem;
+        background: var(--general-main-1);
+    }
+
+    fieldset { border: 0; min-width: 0; margin: 0; padding: 0.8rem 0 0; }
+    label { display: grid; gap: 0.5rem; margin-block: 0.8rem; }
+
+    input {
+        width: 100%;
+        min-height: 4.4rem;
+        padding: 0.6rem 0.8rem;
+        background: var(--general-main-1);
+        color: inherit;
+        border: 1px solid var(--border-normal);
+        border-radius: 0.4rem;
+        font: inherit;
+    }
+
+    &__actions, &__metrics { display: flex; gap: 1.2rem; flex-wrap: wrap; margin-block: 1.2rem; }
+    &__actions button { min-height: 4.4rem; }
+    &__metrics div { min-width: 9rem; }
+    &__metrics dd { margin: 0.4rem 0; font-weight: 700; }
+    &__market-table { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: start; border-bottom: 1px solid var(--border-normal); padding: 0.8rem; }
+
+    @media (width <= 680px) {
+        &__grid { grid-template-columns: 1fr; }
+    }
+}

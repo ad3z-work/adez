@@ -1,0 +1,46 @@
+.market-rotation {
+    &__dialog {
+        width: min(48rem, calc(100% - 3.2rem));
+        max-height: calc(100% - 3.2rem);
+        margin: auto;
+        padding: 2rem;
+        border: 1px solid var(--border-normal);
+        border-radius: 1.2rem;
+        background: var(--general-main-1);
+        color: var(--text-prominent);
+        font-size: 1.4rem;
+        line-height: 1.5;
+
+        &::backdrop {
+            background: rgb(0 0 0 / 60%);
+        }
+
+        input[type='search'] {
+            display: block;
+            width: 100%;
+            min-height: 4.4rem;
+            padding: 0.8rem;
+            color: inherit;
+            background: inherit;
+            border: 1px solid var(--border-normal);
+        }
+    }
+
+    &__option {
+        display: flex;
+        align-items: center;
+        gap: 0.8rem;
+        min-height: 4.4rem;
+    }
+
+    &__markets {
+        max-height: 20rem;
+        overflow: auto;
+    }
+
+    &__actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 0.8rem;
+    }
+}

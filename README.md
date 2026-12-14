@@ -1,0 +1,254 @@
+# Deriv Trading Bot
+
+A self-hosted, visual trading-bot builder on the Deriv WebSocket API. Drag-and-drop
+strategy building with Blockly, an interactive SmartCharts chart, automated strategy
+execution, and dashboard/tutorials.
+
+> **Note:** Unlike the other templates in this repo (Rise/Fall, Accumulators, Digits)
+> which are **Next.js** apps, the bot is a **[Rsbuild](https://rsbuild.dev) + React
+> Router** single-page app. The commands, build output, and environment variables
+> below differ accordingly.
+
+## Prerequisites
+
+- Node.js 18.18 or later
+
+## Step 1: Register Your App ID
+
+1. Log in to your Deriv account and go to the [API Token page](https://app.deriv.com/account/api-token) to create a token with the required scopes.
+2. Navigate to [App Registration](https://developers.deriv.com/dashboard/) and register a new application.
+3. Set the **Redirect URI** to the URL where you will host this app (e.g. `http://localhost:4003` for local development).
+4. Copy the **App ID** shown after registration — you will need it in the next step.
+
+## Step 2: Configure `.env`
+
+Copy `.env.example` to `.env` and fill in your values:
+
+```bash
+cp .env.example .env
+```
+
+```env
+# Required: Deriv app id — drives OAuth login/sign-up and WebSocket connections.
+NEXT_PUBLIC_DERIV_APP_ID=your_app_id_here
+
+# Optional: environment + affiliate attribution.
+NEXT_PUBLIC_DERIV_ENV=production
+NEXT_PUBLIC_DERIV_REFERRAL_LINK=your_referral_link_here
+
+# Optional: Google Drive integration (leave blank to disable).
+GD_CLIENT_ID=
+GD_APP_ID=
+GD_API_KEY=
+```
+
+| Variable | Description |
+|---|---|
+| `NEXT_PUBLIC_DERIV_APP_ID` | Deriv app id issued for your registered app. Drives OAuth login/sign-up and WebSocket connections. Without it, Log in / Sign up stay disabled. |
+| `NEXT_PUBLIC_DERIV_ENV` | `production` for live Deriv endpoints; `preview` (or `staging`) for staging. Read by both the bot's URL resolver and `@deriv/core` for OAuth. |
+| `NEXT_PUBLIC_DERIV_REFERRAL_LINK` | Affiliate referral link — appended as `affiliate_token` / `utm_campaign` on OAuth (optional). |
+| `GD_CLIENT_ID` / `GD_APP_ID` / `GD_API_KEY` | Google Drive integration credentials for saving/loading strategies (optional). |
+
+> These variables are injected at **build time** via Rsbuild's `source.define`
+> (see `rsbuild.config.ts`), so re-build after changing them.
+
+## Branding (`brand.config.json`)
+
+The App Builder also writes branding into `brand.config.json`. Relevant `platform` keys:
+
+| Key | Description |
+|---|---|
+| `platform.name` | In-app display name (header, tab title, favicon). Set in App Builder Customise. Overridden by `NEXT_PUBLIC_DERIV_APP_NAME` when that env var is set. |
+| `platform.show_name` | `true` (default) shows the name next to the logo on desktop; `false` hides it |
+
+Tab title and favicon use `NEXT_PUBLIC_DERIV_APP_NAME` when set, otherwise `platform.name` (with a generic fallback), and are not blanked when `show_name` is false. OAuth/consent registration name is separate and is not written into these fields by App Builder.
+
+## Step 3: Local Development
+
+```bash
+npm install
+npm run dev
+```
+
+The app is available at `http://localhost:4003`. (`npm install` and `npm run dev`
+also regenerate brand CSS — see Branding below.)
+
+### API Login with a Personal Access Token
+
+Register a **PAT** application in the [Deriv developer dashboard](https://developers.deriv.com/dashboard/)
+and set `NEXT_PUBLIC_DERIV_PAT_APP_ID` to its public application ID before starting or building the app.
+Use `NEXT_PUBLIC_DERIV_ENV=production` for production accounts and HTTPS for a deployed site.
+
+Beside **Sign up**, open **API Login** and enter a Deriv Personal Access Token with **Trade**
+permission. Select the Options account you want to connect. Running a strategy on a
+**Real money** account can place trades using its real funds. The token is kept in the
+browser tab's session storage for reconnection and removed at logout. To use another
+Options account with API Login, sign out and select it when reconnecting.
+
+### Rotate markets after a trade
+
+In Bot Builder, open **Configure…** in the **Market rotation** block directly
+below **Trade type**. Select at least two exact markets in trading order, save,
+and set the block's dropdown to **On**. The bot
+starts on the first selected market. After each settled contract, it moves to
+the next market if the strategy reaches **Trade again**, then wraps to the first
+market. The current market's entry conditions must be met before it buys.
+
+The dropdown is saved in the strategy XML. The selected markets are saved in the
+browser. Older XML files get the block with rotation set to **Off**.
+The bot checks the selected markets for the strategy's contract types before
+starting. A rotation run stops on an order error. An unconfirmed purchase blocks
+further orders in the current page session, so check Deriv trade history before
+restarting that session.
+
+### Fast execution
+
+Enable **Fast execution** next to **Run** before starting the bot. While the
+bot is ready to buy, it evaluates incoming ticks in arrival order, including
+ticks that share a timestamp. Each evaluation uses the tick history captured
+when that tick arrived. The entry conditions still control whether the bot buys.
+Only one purchase can be pending or open at a time.
+
+If 128 entry ticks are waiting and another arrives, the bot stops and reports
+that it could not keep up. Deriv still controls tick delivery, quote availability,
+order acceptance, settlement, and request limits.
+
+### AI trading
+
+Open **AI** next to **Bot Builder** and connect a Deriv account. Set the base
+stake, take profit, stop loss, and optional martingale multiplier, then press
+**Start**. The scanner ranks fresh Volatility markets by recent relative
+price movement. It checks the quieter half using two historical windows
+and the current contract price. It can
+wait without trading when no candidate qualifies. The win-rate calculation is
+a historical filter and has no guarantee of predicting the next contract.
+
+The bot opens one contract at a time. After a loss, it can consider Over 4,
+Under 5, Even, Odd, Rise, and Fall. A win resets the stake and returns the
+scanner to Rise/Fall. Recovery is capped at three attempts, and the bot checks
+that the next stake fits the remaining session loss budget. **Stop** prevents
+new orders while an existing purchase or contract is being resolved. Leaving
+the AI tab also stops the session.
+
+### Digit Entry
+
+Open **Digit Entry** next to **AI**. Choose Even, Odd, Over 4, or Under 5 and
+select an entry digit. Use the market checkboxes to choose one or more regular
+or one-second Volatility indices. All markets are selected initially. The session
+subscribes to your selection and submits a one-tick contract as soon as the chosen live digit
+appears and no order is pending or open. Deriv determines the execution tick.
+The entry digit triggers an order only when the previous tick on the same
+market fits the contract. Even requires an even digit, Odd an odd digit,
+Over 4 a digit from 5 to 9, and Under 5 a digit from 0 to 4. Over 4 and Under 5
+keep their contract barriers at 4 and 5.
+
+Set your stake, take profit, stop loss, martingale multiplier, and the
+consecutive loss count at which the stake first increases. A win resets the
+loss streak. The bot checks the next stake against the remaining loss budget,
+tracks ticks during open contracts, and waits for a fresh signal after
+settlement. Switching tabs inside the app keeps the session running. **Stop**
+ends entries. The bot caps the next stake at the remaining stop-loss budget
+and stops at take profit or when no stake fits that budget. It pauses for disconnections, request limits and
+confirmed rejections, then resumes on fresh ticks. An unconfirmed purchase
+blocks entries until Deriv supplies a definitive outcome. Closing or reloading
+the browser page ends the in-memory session.
+
+**Trade history** shows the market, outcome, stake, P/L, trigger digit, next
+observed digit, and Deriv's settlement digit. A next-tick match requires both
+the timestamp and price to agree. **Clear history** empties the list, and
+refreshing the browser always starts with an empty history. Clearing the list
+does not change session P/L or interrupt an active order.
+**Entry signals** counts every matching tick received, the orders sent, and
+matches blocked by an active order, connection, cooldown, or risk limit.
+Blocked matches are never replayed after the original tick.
+
+### Consecutive
+
+Choose Even or Odd and select one or more Volatility markets. Each market has
+its own streak. On three matching digits in a row, the bot submits a one-tick
+order immediately to target the next digit. A longer streak can qualify again
+on subsequent ticks. Deriv determines the execution tick. Only one order can
+be pending or open at a time, and blocked signals are counted in the session.
+
+### Hedging
+
+Open **Hedging** next to **Digit Entry**, select an active Volatility market
+(including 1s markets), and set the stake per leg, take profit, stop loss, and
+martingale multiplier. A multiplier of `1` keeps the stake fixed.
+
+The bot gets a quote for Only Ups (`RUNHIGH`) and Only Downs (`RUNLOW`), then sends both
+two-tick purchases back-to-back. It waits for both legs to settle before
+starting another pair. Either win resets the stake to the base amount, even
+when the combined P/L is negative. Two losses increase the next stake.
+
+Deriv processes the purchases separately. Trade history shows whether the
+reported entry and exit prices and timestamps matched. A fully settled pair
+can be followed by another pair even if the reported ticks differ. An incomplete
+pair stops new orders. If a purchase or settlement remains unconfirmed, check
+Deriv trade history before restarting. Stopping prevents future purchases
+while open contracts settle at expiry.
+
+## Step 4: Build for Production
+
+```bash
+npm run build
+```
+
+This produces a static build in the `dist/` directory (Rsbuild output — there is no
+`.next`/`out`). Serve the contents of `dist/` from any web server or static host.
+SmartCharts engine assets are copied into `dist/js/smartcharts/` during the build.
+
+### Deploy to Netlify
+
+Import this repository into Netlify. The included `netlify.toml` selects Node
+22, runs `npm run build`, publishes `dist`, and serves the app for direct route
+visits.
+
+Set `NEXT_PUBLIC_DERIV_APP_ID` for OAuth and
+`NEXT_PUBLIC_DERIV_PAT_APP_ID` for API Login in Netlify's build environment.
+Set `NEXT_PUBLIC_DERIV_ENV=production` for production Deriv endpoints.
+Register the deployed HTTPS callback URL in your Deriv OAuth application
+before using OAuth. Rebuild after editing build-time variables. Keep personal
+access tokens out of Git and out of build-time variables.
+
+## Google Drive integration (optional)
+
+Saving/loading strategies to Google Drive stays disabled unless `GD_CLIENT_ID`,
+`GD_APP_ID`, and `GD_API_KEY` are all set. **If it's not set up in your host
+environment yet:**
+
+1. **Get the credentials** — follow Google's [Picker set-up guide](https://developers.google.com/workspace/drive/picker/guides/web-picker#set-up-environment):
+   enable the **Google Picker API** + **Drive API**, then create an **OAuth 2.0
+   Client ID** (Web application) and an **API key**. Use the project number as `GD_APP_ID`.
+2. **Authorize your domain** — add your deployed URL (e.g. `https://your-app.vercel.app`)
+   to the OAuth client's **Authorized JavaScript origins** (exact origin; no wildcards).
+3. **Set them in your host env — not in source** — add the three vars to your host
+   (Vercel → Settings → Environment Variables; Heroku → Settings → Config Vars).
+   Don't commit them to the repo.
+4. **Rebuild** — they're baked in at build time (`source.define`), so trigger a new build/deploy.
+
+> Deploying via Deriv App Builder? Open your app in **Edit** mode and enter these
+> three values — App Builder injects them into your host environment for you
+> (never into the app source).
+
+## Branding & White-labeling
+
+Branding (logo, primary color, fonts, app name) is driven by **`brand.config.json`**,
+not Next.js config:
+
+- **Colors / fonts / app name** — edit `brand.config.json`, then run
+  `npm run generate:brand-css` to bake the values into the theme CSS variables. This
+  runs automatically on `npm install`, `npm run dev`, and `npm run build`.
+- **Logo** — drop a `public/logo.<png|jpg|jpeg|webp>` to set the header logo; it is also
+  used as the favicon. Without it, a letter badge (the app name's first letter) is shown.
+- **Theme** — a light/dark toggle lives in the header; the chart re-themes with it.
+
+When assembled by the App Builder, these are configured for you (logo upload, color,
+font, and app name are injected at deploy time).
+
+## Demo purchase execution
+
+For strategies that buy from a proposal, the bot can request fresh quotes while
+the current demo purchase is awaiting confirmation. This applies when market
+rotation and automatic error recovery are off. The next buy still waits for
+Deriv to confirm settlement of the current contract.

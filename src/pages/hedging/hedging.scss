@@ -1,0 +1,51 @@
+.hedging {
+    &__pairs {
+        display: grid;
+        gap: 1.2rem;
+        list-style: none;
+        padding: 0;
+
+        li {
+            border: 1px solid var(--border-normal);
+            border-radius: 0.8rem;
+            padding: 1.2rem;
+        }
+    }
+
+    &__legs {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 1.2rem;
+        margin-top: 1rem;
+    }
+
+    &__leg {
+        display: grid;
+        gap: 0.4rem;
+        overflow-wrap: anywhere;
+        font-variant-numeric: tabular-nums;
+    }
+
+    select,
+    input,
+    button {
+        min-height: 4.4rem;
+    }
+
+    select {
+        width: 100%;
+        min-width: 0;
+        padding-inline: 0.8rem;
+        border: 1px solid var(--border-normal);
+        border-radius: 0.4rem;
+        background: var(--general-main-1);
+        color: inherit;
+        font: inherit;
+    }
+
+    @media (max-width: 375px) {
+        &__legs {
+            grid-template-columns: 1fr;
+        }
+    }
+}

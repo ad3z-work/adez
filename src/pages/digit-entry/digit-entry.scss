@@ -1,0 +1,121 @@
+.digit-entry select {
+    width: 100%;
+    min-height: 4.4rem;
+    padding: 0.6rem 0.8rem;
+    background: var(--general-main-1);
+    color: inherit;
+    border: 1px solid var(--border-normal);
+    border-radius: 0.4rem;
+    font: inherit;
+}
+
+.digit-entry {
+    &.ai-trading { max-width: 144rem; }
+
+    &__layout.ai-trading__grid {
+        grid-template-columns: minmax(23rem, 1fr) minmax(30rem, 2fr) minmax(23rem, 1fr);
+        grid-template-areas: 'markets trades settings';
+        align-items: start;
+        gap: clamp(1.2rem, 2vw, 2.4rem);
+
+        @media (width <= 950px) {
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-areas: 'settings' 'markets' 'trades';
+        }
+    }
+
+    &__markets { grid-area: markets; min-width: 0; }
+    &__trades { grid-area: trades; min-width: 0; }
+    &__layout > .ai-trading__settings { grid-area: settings; min-width: 0; }
+    &__markets th, &__markets td { padding-inline: 0.5rem; }
+    &__markets table { table-layout: fixed; }
+    &__markets th[scope='row'] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    &__markets thead th:last-child { width: 7rem; text-align: center; white-space: nowrap; }
+    &__markets .digit-entry__live-digit { text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+    &__markets .digit-entry__live-digit--waiting { color: var(--text-general); }
+
+    &__blocked-details {
+        border: 1px solid var(--border-normal);
+        border-radius: 0.6rem;
+        padding: 0.8rem 1rem;
+    }
+
+    &__blocked-details summary { cursor: pointer; font-weight: 600; }
+    &__blocked-details dl > div { display: flex; gap: 0.8rem; justify-content: space-between; margin-top: 0.5rem; }
+    &__blocked-details dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+    &__history { border-top: 1px solid var(--border-normal); padding-top: 1.4rem; }
+    &__history-heading, &__trade-heading {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.8rem;
+        flex-wrap: wrap;
+    }
+    &__history-heading label { display: flex; align-items: center; }
+    &__history-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.8rem; }
+    &__history-actions button { min-height: 4.4rem; }
+    &__history-heading select { width: auto; }
+    &__history-empty { padding-block: 1.2rem; color: var(--text-general); }
+    &__trade-list { list-style: none; margin: 0 0 1.2rem; padding: 0; }
+    &__trade {
+        background: var(--general-main-2);
+        border: 1px solid var(--border-normal);
+        border-radius: 0.8rem;
+        margin-block: 0.8rem;
+        padding: 1.2rem;
+        overflow-wrap: anywhere;
+    }
+    &__trade h3 { font-size: 1.5rem; margin-bottom: 0.2rem; }
+    &__trade-heading span, &__trade-details dt, &__tick-note { color: var(--text-general); font-size: 1.2rem; }
+    &__trade-details {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+        gap: 0.8rem;
+        margin-top: 1.2rem;
+    }
+    &__trade-details dd { font-variant-numeric: tabular-nums; font-weight: 700; margin: 0.3rem 0 0; }
+    &__trade-win { color: var(--text-profit-success, var(--text-prominent)); }
+    &__trade-loss { color: var(--text-loss-danger, var(--text-prominent)); }
+}
+.digit-entry__market-picker {
+    margin-block: 1.2rem;
+
+    legend { font-weight: 600; }
+
+    .digit-entry__market-option {
+        display: flex;
+        align-items: center;
+        gap: 0.8rem;
+        min-height: 4.4rem;
+        margin: 0.4rem 0;
+        padding-inline: 0.8rem;
+        border: 1px solid transparent;
+        border-radius: 0.4rem;
+
+        &[data-selected='true'] {
+            border-color: var(--border-normal);
+            background: var(--general-section-1, var(--general-main-1));
+            font-weight: 600;
+        }
+    }
+
+    input[type='checkbox'] {
+        appearance: auto;
+        accent-color: auto;
+        width: 1.8rem;
+        height: 1.8rem;
+        min-height: 1.8rem;
+        margin: 0;
+        padding: 0;
+        flex: 0 0 auto;
+    }
+}
+
+.digit-entry__market-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.8rem;
+
+    button { min-height: 4.4rem; }
+}
