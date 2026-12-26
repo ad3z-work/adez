@@ -168,6 +168,30 @@ export class DerivWSAccountsService {
      * @param accessToken Bearer token from OAuth authentication
      * @returns Promise with array of DerivAccount objects
      */
+    static async readAccounts(accessToken: string): Promise<DerivAccount[]> {
+        const baseURL = this.getDerivWSBaseURL();
+        const OptionsDir = brandConfig.platform.derivws.directories.options;
+        const endpoint = `${baseURL}${OptionsDir}accounts`;
+
+        const response = await fetch(endpoint, {
+            method: 'GET',
+            headers: {
+                Authorization: `Bearer ${accessToken}`,
+            },
+        });
+
+        if (!response.ok) {
+            throw new Error(`Failed to fetch accounts: ${response.status} ${response.statusText}`);
+        }
+
+        const data: AccountsResponse = await response.json();
+
+        // Extract accounts array from nested data structure
+        const accounts = data?.data || [];
+
+        return accounts;
+    }
+
     static async fetchAccountsList(accessToken: string): Promise<DerivAccount[]> {
         // If there's already a fetch in progress, return that promise
         if (this.accountsFetchPromise) {
@@ -177,25 +201,7 @@ export class DerivWSAccountsService {
         // Create new fetch promise and cache it
         this.accountsFetchPromise = (async () => {
             try {
-                const baseURL = this.getDerivWSBaseURL();
-                const OptionsDir = brandConfig.platform.derivws.directories.options;
-                const endpoint = `${baseURL}${OptionsDir}accounts`;
-
-                const response = await fetch(endpoint, {
-                    method: 'GET',
-                    headers: {
-                        Authorization: `Bearer ${accessToken}`,
-                    },
-                });
-
-                if (!response.ok) {
-                    throw new Error(`Failed to fetch accounts: ${response.status} ${response.statusText}`);
-                }
-
-                const data: AccountsResponse = await response.json();
-
-                // Extract accounts array from nested data structure
-                const accounts = data?.data || [];
+                const accounts = await this.readAccounts(accessToken);
 
                 if (accounts.length === 0) {
                     console.warn('[DerivWS] No accounts found in response');

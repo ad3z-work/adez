@@ -1,5 +1,11 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import AccountSwitcher from '../account-switcher';
+
+const mockAccounts = jest.fn();
+jest.mock('@/services/deriv-personal-token.service', () => ({
+    getPersonalToken: () => 'test',
+    getPersonalTokenAccounts: () => mockAccounts(),
+}));
 
 const mockCheckAndRegenerateWebSocket = jest.fn();
 
@@ -70,6 +76,7 @@ const mockActiveAccount = {
 describe('AccountSwitcher', () => {
     beforeEach(() => {
         jest.clearAllMocks();
+        mockAccounts.mockReturnValue(new Promise(() => {}));
         // Reset module mocks to defaults
         const { useApiBase } = require('@/hooks/useApiBase');
         useApiBase.mockReturnValue({ accountList: mockAccountList, activeLoginid: 'CR123' });
@@ -116,15 +123,21 @@ describe('AccountSwitcher', () => {
         expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     });
 
-    it('does not open dropdown with a single account', () => {
-        const { useApiBase } = require('@/hooks/useApiBase');
-        useApiBase.mockReturnValue({
-            accountList: [{ loginid: 'CR123', currency: 'USD', balance: 100, is_virtual: 0 }],
-            activeLoginid: 'CR123',
-        });
-        render(<AccountSwitcher activeAccount={mockActiveAccount} />);
+    it.each([0, 1])('refreshes a single saved account and switches from index %i', async index => {
+        const active = mockAccountList[index];
+        const target = mockAccountList[1 - index];
+        require('@/hooks/useApiBase').useApiBase.mockReturnValue({ accountList: [active], activeLoginid: active.loginid });
+        mockAccounts.mockResolvedValue(mockAccountList.map(a => ({
+            account_id: a.loginid, account_type: a.is_virtual ? 'demo' : 'real',
+            status: 'active', currency: a.currency, balance: String(a.balance),
+        })));
+        render(<AccountSwitcher activeAccount={{ ...mockActiveAccount, isVirtual: Boolean(index) }} />);
         fireEvent.click(screen.getByTestId('dt_acc_info'));
-        expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+        expect(screen.getAllByRole('option')).toHaveLength(2);
+        await waitFor(() => expect(screen.getAllByRole('option')[1]).toHaveTextContent(target.loginid));
+        fireEvent.click(screen.getAllByRole('option')[1]);
+        expect(localStorage.getItem('active_loginid')).toBe(target.loginid);
+        expect(mockCheckAndRegenerateWebSocket).toHaveBeenCalledTimes(1);
     });
 
     it('closes dropdown on outside click', () => {

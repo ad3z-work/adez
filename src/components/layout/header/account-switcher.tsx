@@ -22,7 +22,42 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
     const { client, run_panel } = useStore() ?? {};
 
     const is_bot_running = run_panel?.is_running || run_panel?.has_open_contract || api_base.is_running;
-    const isSingleAccount = (!accountList || accountList.length <= 1) && !activeAccount?.isVirtual;
+    const [linked, setLinked] = useState<typeof accountList>();
+    const [status, setStatus] = useState('');
+
+    useEffect(() => {
+        if (!isOpen || !activeLoginid) return;
+        let cancelled = false;
+        const refresh = async () => {
+            setStatus('Checking linked accounts…');
+            const { getPersonalToken, getPersonalTokenAccounts } = await import('@/services/deriv-personal-token.service');
+            const { DerivWSAccountsService } = await import('@/services/derivws-accounts.service');
+            const personal = getPersonalToken();
+            const auth = personal ? null : await import('@/external/deriv-core');
+            const token = personal || auth?.getAuthInfo()?.access_token;
+            if (!token) throw new Error();
+            const accounts = personal
+                ? await getPersonalTokenAccounts(token)
+                : await DerivWSAccountsService.readAccounts(token);
+            if (cancelled || personal !== getPersonalToken() ||
+                (!personal && auth?.getAuthInfo()?.access_token !== token)) return;
+            const available = accounts.filter(a => a.account_id && (!a.status || a.status === 'active') &&
+                (a.account_type === 'real' || a.account_type === 'demo'));
+            if (!available.some(a => a.account_id === activeLoginid)) throw new Error();
+            DerivWSAccountsService.storeAccounts(available);
+            setLinked(available.map(a => ({
+                loginid: a.account_id,
+                currency: a.currency,
+                balance: Number(a.balance),
+                is_virtual: a.account_type === 'demo' ? 1 : 0,
+            })));
+            setStatus('');
+        };
+        refresh().catch(() => {
+            if (!cancelled) setStatus('Could not refresh accounts. Reopen to retry.');
+        });
+        return () => { cancelled = true; };
+    }, [activeLoginid, isOpen]);
 
     useEffect(() => {
         const handleClickOutside = (e: MouseEvent) => {
@@ -42,9 +77,10 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
     }, []);
 
     const toggleDropdown = useCallback(() => {
-        if (is_bot_running || isSingleAccount) return;
+        if (is_bot_running) return;
+        setNotice('');
         setIsOpen(prev => !prev);
-    }, [is_bot_running, isSingleAccount]);
+    }, [is_bot_running]);
 
     const handleAccountSelect = useCallback(
         (loginid: string) => {
@@ -61,8 +97,7 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
     );
 
     const formattedAccounts = useMemo(() => {
-        if (!accountList) return [];
-        return accountList
+        return (linked?.some(a => a.loginid === activeLoginid) ? linked : accountList ?? [])
             .map(account => ({
                 loginid: account.loginid,
                 currency: account.currency,
@@ -71,12 +106,12 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
                 isActive: account.loginid === activeLoginid,
             }))
             .sort((a, b) => (a.isActive ? -1 : b.isActive ? 1 : 0));
-    }, [accountList, activeLoginid]);
+    }, [accountList, activeLoginid, linked]);
 
     if (!activeAccount) return null;
 
     const { currency, isVirtual, balance } = activeAccount;
-    const showChevron = !isSingleAccount && !is_bot_running;
+    const showChevron = !is_bot_running;
 
     async function resetBalance() {
         if (!isVirtual || !activeLoginid || resetting) return;
@@ -182,7 +217,7 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
             </AccountInfoWrapper>
             {isOpen && (
                 <div className='acc-dropdown'>
-                    <div role='listbox'>
+                    <div role='listbox' aria-label='Switch trading account'>
                     {formattedAccounts.map(account => (
                         <div
                             key={account.loginid}
@@ -207,6 +242,7 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
                                     'acc-dropdown__account-type--virtual': account.isVirtual,
                                 })}
                             >
+                                {account.isActive && '✓ '}
                                 {account.isVirtual ? (
                                     <Localize i18n_default_text='Demo account' />
                                 ) : (
@@ -221,6 +257,13 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
                                     <Localize i18n_default_text='No currency assigned' />
                                 )}
                             </Text>
+                        </div>
+                    ))}
+                    {['Demo', 'Real'].map(label => !formattedAccounts.some(a => a.isVirtual === (label === 'Demo')) && (
+                        <div key={label} role='option' aria-disabled='true' aria-selected='false' className='acc-dropdown__notice'>
+                            <strong>{label} account</strong>
+                            <br />
+                            {status || 'Unavailable with this Deriv login'}
                         </div>
                     ))}
                     </div>
