@@ -298,8 +298,8 @@ Import this repository into Netlify. The included `netlify.toml` selects Node
 24, runs `npm run build`, publishes `dist`, and serves the app for direct route
 visits.
 
-Set `NEXT_PUBLIC_DERIV_APP_ID` for OAuth and
-`NEXT_PUBLIC_DERIV_PAT_APP_ID` for API Login in Netlify's build environment.
+The public OAuth and API Login application IDs are configured in
+`netlify.toml` as `NEXT_PUBLIC_DERIV_APP_ID` and `NEXT_PUBLIC_DERIV_PAT_APP_ID`.
 The Netlify configuration defaults to production Deriv endpoints and root-relative
 assets. Leave the base directory at the repository root. Local environment files
 are intentionally excluded from Git and do not transfer to Netlify.
