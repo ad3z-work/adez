@@ -68,6 +68,10 @@
             }
         }
 
+        &--consecutive .dc-tabs__list--header--main__tabs {
+            flex: 0 0 auto;
+        }
+
         &--active {
             // css for onboard tour overlay
             &:before {

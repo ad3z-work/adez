@@ -1,10 +1,10 @@
-export { loadVolatilityMarkets as loadHedgeMarkets } from './volatility-markets';
+export { loadHedgeMarkets } from './volatility-markets';
 import { getDecimalPlaces } from '@/components/shared/utils/currency/currency';
 import { api_base } from '@/external/bot-skeleton/services/api/api-base';
 import { authData$ } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
 import { getRotationOrder } from '@/external/bot-skeleton/services/tradeEngine/utils/market-rotation';
 import { acquireAiRun } from './ai-run-lock';
-import { HEDGE_DIRECTIONS, hedgeAlignment, nextHedgeStake, type HedgeMarket, type HedgeOutcome } from './hedging-rules';
+import { HEDGE_CONTRACTS, hedgeAlignment, isHedgeMarketForMode, nextHedgeStake, type HedgeMarket, type HedgeMode, type HedgeOutcome } from './hedging-rules';
 
 type Amount = string | number | null;
 type Contract = {
@@ -27,9 +27,10 @@ type Reply = {
     proposal_open_contract?: Contract;
 };
 type Api = { connection: { readyState: number }; send(request: Record<string, unknown>): Promise<Reply> };
-type Settings = { symbol: string; stake: number; multiplier: number; takeProfit: number; stopLoss: number };
+type Settings = { symbol: string; stake: number; multiplier: number; takeProfit: number; stopLoss: number; mode?: HedgeMode };
 type Leg = { id?: number; outcome?: HedgeOutcome; problem?: string; uncertain?: boolean };
 type Pair = {
+    mode: HedgeMode;
     id: number;
     stake: number;
     market: string;
@@ -97,7 +98,7 @@ export class HedgingSession {
 
     start(settings: Settings, markets: HedgeMarket[], account: string, currency: string) {
         if (this.state.running || this.state.locked) return;
-        const market = markets.find(item => item.symbol === settings.symbol);
+        const market = markets.find(item => item.symbol === settings.symbol && isHedgeMarketForMode(item, settings.mode ?? 'only'));
         const precision = getDecimalPlaces(currency);
         const { stake, multiplier, takeProfit, stopLoss } = settings;
         if (!market || [stake, takeProfit, stopLoss].some(value => !Number.isFinite(value) || value <= 0) ||
@@ -124,6 +125,7 @@ export class HedgingSession {
     }
 
     private async run(settings: Settings, market: HedgeMarket, currency: string, precision: number, release: () => void) {
+        const mode = settings.mode ?? 'only';
         let status = 'Stopped';
         try {
             while (this.accepting) {
@@ -136,8 +138,9 @@ export class HedgingSession {
                 const api = this.currentApi();
                 if (!api || this.api !== api) throw new Error('The trading account changed or disconnected.');
                 this.update({ status: 'Requesting both quotes…' });
-                const quotes = await Promise.all(HEDGE_DIRECTIONS.map(contract_type => request(() => api.send({
-                    proposal: 1, basis: 'stake', amount: nextStake, currency, duration: 2, duration_unit: 't',
+                const quotes = await Promise.all(HEDGE_CONTRACTS[mode].map(({ contract_type, duration }) => request(() => api.send({
+                    proposal: 1, basis: 'stake', amount: nextStake, currency,
+                    duration, duration_unit: 't',
                     underlying_symbol: market.symbol, contract_type,
                 }))));
                 if (!this.accepting) break;
@@ -145,13 +148,13 @@ export class HedgingSession {
                 const orders = quotes.map(reply => {
                     const price = amount(reply.proposal?.ask_price);
                     if (!reply.proposal?.id || price === undefined || price <= 0 || price > nextStake + 1e-10) {
-                        throw new Error(reply.error?.message ?? 'Deriv did not quote both two-tick contracts at this stake.');
+                        throw new Error(reply.error?.message ?? 'Deriv did not quote both contracts at this stake.');
                     }
                     return { buy: reply.proposal.id, price };
                 });
                 if (orders[0].buy === orders[1].buy) throw new Error('Deriv did not return distinct quotes for both legs.');
-                const pair: Pair = { id: ++this.nextId, stake: nextStake, market: market.name, onlyUps: {}, onlyDowns: {} };
-                this.update({ status: 'Submitting Only Ups and Only Downs…', pairs: [pair, ...this.state.pairs].slice(0, 100) });
+                const pair: Pair = { id: ++this.nextId, mode, stake: nextStake, market: market.name, onlyUps: {}, onlyDowns: {} };
+                this.update({ status: 'Submitting both legs…', pairs: [pair, ...this.state.pairs].slice(0, 100) });
                 const [rise, fall] = await Promise.all(orders.map((order, index) => this.buyAndSettle(api, order,
                     leg => this.recordLeg(pair.id, index === 0 ? 'onlyUps' : 'onlyDowns', leg))));
                 const pairProfit = (rise.outcome?.profit ?? 0) + (fall.outcome?.profit ?? 0);

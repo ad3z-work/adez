@@ -24,16 +24,20 @@ export function nextRotationIndex(index, size, hasSettledTrade) {
 }
 
 export function getRotationOrder(account) {
-    return orders.get(account);
+    return orders.get(account)?.values().next().value;
 }
 
-export function reserveRotationOrder(account) {
-    if (orders.has(account)) return null;
-    const order = { contractId: undefined };
-    orders.set(account, order);
+/** @param {string} account @param {object} [owner] */
+export function reserveRotationOrder(account, owner = undefined) {
+    const accountOrders = orders.get(account);
+    if (accountOrders && (!owner || getRotationOrder(account).owner !== owner)) return null;
+    const order = { contractId: undefined, owner };
+    if (accountOrders) accountOrders.add(order);
+    else orders.set(account, new Set([order]));
     return order;
 }
 
 export function releaseRotationOrder(account, order) {
-    if (orders.get(account) === order) orders.delete(account);
+    const accountOrders = orders.get(account);
+    if (accountOrders?.delete(order) && !accountOrders.size) orders.delete(account);
 }

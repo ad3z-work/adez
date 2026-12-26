@@ -5,6 +5,16 @@ const win: HedgeOutcome = { ...loss, status: 'won', profit: 1.8 };
 const refund: HedgeOutcome = { ...loss, status: 'cancelled', profit: 0 };
 
 describe('Hedging pairs', () => {
+    it('lists only Step Index markets for Rise/Fall', () => {
+        expect(getHedgeMarkets([
+            { symbol: 'R_100', display_name: 'Volatility 100 Index' },
+            { underlying_symbol: 'stpRNG2', underlying_symbol_name: 'Step Index 200' },
+            { symbol: 'stpRNG', display_name: 'Step Index 100' },
+        ], 'riseFall')).toEqual([
+            { symbol: 'stpRNG', name: 'Step Index 100' },
+            { symbol: 'stpRNG2', name: 'Step Index 200' },
+        ]);
+    });
     it('resets to base stake on either winning leg even when the net pair loses', () => {
         expect(nextHedgeStake(1, 2, 2, 2, loss, win)).toBe(1);
         expect(nextHedgeStake(1, 2, 2, 2, win, loss)).toBe(1);
@@ -15,11 +25,11 @@ describe('Hedging pairs', () => {
         expect(nextHedgeStake(1, 2, 2, 2, loss, refund)).toBe(2);
     });
 
-    it('requires prices and timestamps to match at both endpoints', () => {
+    it('compares entry prices and timestamps independently of the exit', () => {
         expect(hedgeAlignment(loss, win)).toBe('matched');
         expect(hedgeAlignment(loss, { ...win, entryTime: 11 })).toBe('different');
-        expect(hedgeAlignment(loss, { ...win, exit: 124 })).toBe('different');
-        expect(hedgeAlignment(loss, { ...win, exitTime: undefined })).toBe('unverified');
+        expect(hedgeAlignment(loss, { ...win, exit: 124 })).toBe('matched');
+        expect(hedgeAlignment(loss, { ...win, entryTime: undefined })).toBe('unverified');
     });
 
     it('includes regular and one-second Volatility markets from both API formats', () => {

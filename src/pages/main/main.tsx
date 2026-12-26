@@ -48,6 +48,7 @@ const ChartWrapper = lazy(() => import('../chart/chart-wrapper'));
 const Tutorial = lazy(() => import('../tutorials'));
 const AiPage = lazy(() => import('../ai/ai'));
 const DigitEntry = lazy(() => import('../digit-entry/digit-entry'));
+const Consecutive = lazy(() => import('../consecutive/consecutive'));
 const Hedging = lazy(() => import('../hedging/hedging'));
 
 const AppWrapper = observer(() => {
@@ -80,6 +81,7 @@ const AppWrapper = observer(() => {
     };
     const { clear } = summary_card;
     const { DASHBOARD, BOT_BUILDER } = DBOT_TABS;
+    const showBuilderControls = active_tab !== DBOT_TABS.CONSECUTIVE || run_panel.is_running || run_panel.has_open_contract;
     const init_render = React.useRef(true);
     const hash = ['dashboard', 'bot_builder', 'ai', 'digit_entry', 'consecutive', 'hedging', 'chart', 'tutorial'];
     const { isDesktop } = useDevice();
@@ -375,6 +377,7 @@ const AppWrapper = observer(() => {
                 <div
                     className={classNames('main__container', {
                         'main__container--active': active_tour && active_tab === DASHBOARD && !isDesktop,
+                        'main__container--consecutive': active_tab === DBOT_TABS.CONSECUTIVE,
                         'main__container--scrollable-tab': [DBOT_TABS.AI, DBOT_TABS.DIGIT_ENTRY, DBOT_TABS.CONSECUTIVE, DBOT_TABS.HEDGING].includes(active_tab),
                     })}
                 >
@@ -421,7 +424,7 @@ const AppWrapper = observer(() => {
                             </div>
                             <div label={<Localize i18n_default_text='Consecutive' />} id='id-consecutive'>
                                 <Suspense fallback={<ChunkLoader message={localize('Loading Consecutive…')} />}>
-                                    <DigitEntry consecutive />
+                                    <Consecutive />
                                 </Suspense>
                             </div>
                             <div label={<Localize i18n_default_text='Hedging' />} id='id-hedging'>
@@ -482,14 +485,14 @@ const AppWrapper = observer(() => {
                 </div>
             </div>
             <DesktopWrapper>
-                <div className='main__run-strategy-wrapper'>
+                {showBuilderControls && <div className='main__run-strategy-wrapper'>
                     <RunStrategy />
                     <RunPanel />
-                </div>
+                </div>}
                 <ChartModal />
                 <TradingViewModal />
             </DesktopWrapper>
-            <MobileWrapper>{!is_open && <RunPanel />}</MobileWrapper>
+            <MobileWrapper>{showBuilderControls && !is_open && <RunPanel />}</MobileWrapper>
             <Dialog
                 cancel_button_text={cancel_button_text || localize('Cancel')}
                 className='dc-dialog__wrapper--fixed'

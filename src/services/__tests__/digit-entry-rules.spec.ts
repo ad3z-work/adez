@@ -1,4 +1,12 @@
-import { digitEntryOrder, digitEntryStake, isVolatilityIndex, matchesDigitContract, readLastDigit, recordDigitEntryStreak, type DigitContract } from '../digit-entry-rules';
+import { digitEntryOrder, digitEntryStake, isVolatilityIndex, matchesDigitContract, readLastDigit, recordDigitEntryStreak, remainingStakeBudget, type DigitContract } from '../digit-entry-rules';
+
+test('rounds martingale stakes to currency precision and reserves outstanding fractions conservatively', () => {
+    expect(digitEntryStake(1, 2.005, 1, 1, 2)).toBe(2.01);
+    expect(digitEntryStake(1, 10, 400, 1, 2)).toBe(Infinity);
+    expect(remainingStakeBudget(1, -0.1 - 0.2, [0.1, 0.2], 2)).toBe(0.4);
+    expect(remainingStakeBudget(1, -0.001, [0.201], 2)).toBe(0.78);
+    expect(remainingStakeBudget(1, -0.8, [0.3], 2)).toBe(0);
+});
 
 test.each<[DigitContract, number[]]>([
     ['DIGITEVEN', [0, 2, 4, 6, 8]],

@@ -4,8 +4,9 @@ import { localize } from '@deriv-com/translations';
 import Button from '@/components/shared_ui/button';
 import { useApiBase } from '@/hooks/useApiBase';
 import { useStore } from '@/hooks/useStore';
-import type { HedgeMarket } from '@/services/hedging-rules';
+import { HEDGE_CONTRACTS, type HedgeMarket, type HedgeMode } from '@/services/hedging-rules';
 import { hedgingSession, initialHedgeState, loadHedgeMarkets, type HedgeState } from '@/services/hedging.service';
+import StepTickPanel from './step-tick-panel';
 import '../ai/ai.scss';
 import './hedging.scss';
 
@@ -36,6 +37,8 @@ const Hedging = observer(() => {
     const { run_panel } = useStore();
     const state = useSyncExternalStore(hedgingSession.subscribe, hedgingSession.getSnapshot);
     const [markets, setMarkets] = useState<HedgeMarket[]>([]);
+    const [mode, setMode] = useState<HedgeMode>(() => state.pairs[0]?.mode ?? 'only');
+    const [marketSymbol, setMarketSymbol] = useState('');
     const [marketError, setMarketError] = useState('');
     const [loading, setLoading] = useState(true);
     const [reload, setReload] = useState(0);
@@ -45,17 +48,19 @@ const Hedging = observer(() => {
 
     useEffect(() => {
         const controller = new AbortController();
-        void loadHedgeMarkets(controller.signal).then(result => {
+        void loadHedgeMarkets(controller.signal, mode).then(result => {
             if (controller.signal.aborted) return;
             setMarkets(result);
-            if (!result.length) setMarketError(localize('Deriv returned no Volatility markets.'));
+            if (!result.length) setMarketError(mode === 'riseFall'
+                ? localize('Deriv returned no Step Index markets.')
+                : localize('Deriv returned no Volatility markets.'));
         }, failure => {
             if (!controller.signal.aborted) setMarketError(failure.message);
         }).finally(() => {
             if (!controller.signal.aborted) setLoading(false);
         });
         return () => controller.abort();
-    }, [reload]);
+    }, [mode, reload]);
 
     function start(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -65,6 +70,7 @@ const Hedging = observer(() => {
         try {
             hedgingSession.start({
                 symbol: String(data.get('market') ?? ''), stake: Number(data.get('stake')),
+                mode,
                 multiplier: Number(data.get('multiplier')), takeProfit: Number(data.get('takeProfit')),
                 stopLoss: Number(data.get('stopLoss')),
             }, markets, authData.loginid, authData.currency);
@@ -77,8 +83,8 @@ const Hedging = observer(() => {
         <section className='ai-trading hedging' aria-labelledby='hedging-title'>
             <header className='ai-trading__header'>
                 <h1 id='hedging-title'>{localize('Hedging')}</h1>
-                <p>{localize('Two-tick Only Ups and Only Downs on one market. Any winning leg resets the stake. Only two losing legs increase it.')}</p>
-                <p>{localize('Deriv settles each leg separately. Trade history shows whether the reported ticks matched.')}</p>
+                <p>{localize('Choose a contract pair for one market. Any winning leg resets the stake. Only two losing legs increase it.')}</p>
+                <p>{localize('Trade history shows whether Deriv recorded the same entry tick for both legs.')}</p>
                 {!isAuthorized && <p>{localize('Connect a Deriv account to start trading.')}</p>}
                 {builderActive && <p>{localize('Stop Bot Builder before starting Hedging.')}</p>}
             </header>
@@ -87,8 +93,22 @@ const Hedging = observer(() => {
                     <h2>{localize('Bot settings')}</h2>
                     <fieldset disabled={state.running || state.locked}>
                         <label>
-                            {localize('Volatility market')}
-                            <select name='market' required disabled={!markets.length} defaultValue=''>
+                            {localize('Contract pair')}
+                            <select name='mode' value={mode} onChange={event => {
+                                setMarkets([]);
+                                setLoading(true);
+                                setMarketError('');
+                                setMarketSymbol('');
+                                setMode(event.target.value === 'riseFall' ? 'riseFall' : 'only');
+                            }}>
+                                <option value='only'>{localize('Only Ups (3 ticks) / Only Downs (2 ticks)')}</option>
+                                <option value='riseFall'>{localize('Rise / Fall (2 ticks each)')}</option>
+                            </select>
+                        </label>
+                        <label>
+                            {mode === 'riseFall' ? localize('Step Index market') : localize('Volatility market')}
+                            <select name='market' required disabled={!markets.length} value={marketSymbol}
+                                onChange={event => setMarketSymbol(event.target.value)}>
                                 <option value='' disabled>{loading ? localize('Loading markets…') : localize('Select a market')}</option>
                                 {markets.map(({ symbol, name }) => <option value={symbol} key={symbol}>{name}</option>)}
                             </select>
@@ -114,6 +134,7 @@ const Hedging = observer(() => {
                     </div>
                 </form>
                 <section className='ai-trading__results' aria-labelledby='hedging-pairs-title'>
+                    {mode === 'riseFall' && marketSymbol && <StepTickPanel key={marketSymbol} symbol={marketSymbol} />}
                     <h2 id='hedging-pairs-title'>{localize('Trade pairs')}</h2>
                     <p role='status'>{state.locked ? state.status : session.status}</p>
                     <dl className='ai-trading__metrics'>
@@ -126,13 +147,13 @@ const Hedging = observer(() => {
                                 <li key={pair.id}>
                                     <strong>{pair.market} · {pair.stake} {authData?.currency} {localize('per leg')}</strong>
                                     {pair.alignment && <p>{{
-                                        matched: localize('Matching ticks verified'),
-                                        different: localize('Entry or exit ticks differed'),
-                                        unverified: localize('Tick alignment could not be verified'),
+                                        matched: localize('Matching entry ticks verified'),
+                                        different: localize('Entry ticks differed'),
+                                        unverified: localize('Entry timing could not be verified'),
                                     }[pair.alignment]}</p>}
                                     <div className='hedging__legs'>
-                                        <LegResult direction={localize('Only Ups')} leg={pair.onlyUps} />
-                                        <LegResult direction={localize('Only Downs')} leg={pair.onlyDowns} />
+                                        <LegResult direction={localize(HEDGE_CONTRACTS[pair.mode][0].label)} leg={pair.onlyUps} />
+                                        <LegResult direction={localize(HEDGE_CONTRACTS[pair.mode][1].label)} leg={pair.onlyDowns} />
                                     </div>
                                 </li>
                             ))}

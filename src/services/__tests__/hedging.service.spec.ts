@@ -55,13 +55,13 @@ it('continues after different exit ticks, applies martingale after two losses, a
 
     expect(send.mock.calls.map(([request]) => request.contract_type ?? request.buy ?? request.contract_id))
         .toEqual(['RUNHIGH', 'RUNLOW', 'RUNHIGH', 'RUNLOW', 1, 2, 'RUNHIGH', 'RUNLOW', 'RUNHIGH', 'RUNLOW', 3, 4]);
-    expect(send.mock.calls[0][0]).toMatchObject({ duration: 2, duration_unit: 't', underlying_symbol: market.symbol });
+    expect(send.mock.calls[0][0]).toMatchObject({ duration: 3, duration_unit: 't', underlying_symbol: market.symbol });
     expect(send.mock.calls[1][0]).toMatchObject({ duration: 2, duration_unit: 't', underlying_symbol: market.symbol });
     expect(session.getSnapshot()).toMatchObject({
         nextStake: 1,
         profit: 1,
         status: 'Take profit reached.',
-        pairs: [{ alignment: 'different', stake: 2 }, { alignment: 'different', stake: 1 }],
+        pairs: [{ alignment: 'matched', stake: 2 }, { alignment: 'matched', stake: 1 }],
     });
 });
 
@@ -74,4 +74,24 @@ it('avoids both purchases if only one proposal is available', async () => {
     await done;
     expect(send).toHaveBeenCalledTimes(2);
     expect(session.getSnapshot()).toMatchObject({ status: 'Duration unavailable.', pairs: [] });
+});
+
+it('quotes two-tick Rise and Fall and submits their two purchases together', async () => {
+    const stepMarket = { symbol: 'stpRNG', name: 'Step Index 100' };
+    send.mockResolvedValueOnce({ proposal: { id: 'rise-quote', ask_price: 1 } })
+        .mockResolvedValueOnce({ proposal: { id: 'fall-quote', ask_price: 1 } })
+        .mockResolvedValue({ error: { message: 'Purchase rejected in test.' } });
+    const session = new HedgingSession();
+    const done = untilStopped(session);
+    expect(() => session.start({ ...settings, mode: 'riseFall' }, [market], 'VRTC1', 'USD')).toThrow();
+    session.start({ ...settings, symbol: stepMarket.symbol, mode: 'riseFall' }, [stepMarket], 'VRTC1', 'USD');
+    await done;
+
+    expect(send.mock.calls.map(([request]) => request)).toEqual([
+        expect.objectContaining({ contract_type: 'CALL', duration: 2, duration_unit: 't', underlying_symbol: stepMarket.symbol }),
+        expect.objectContaining({ contract_type: 'PUT', duration: 2, duration_unit: 't', underlying_symbol: stepMarket.symbol }),
+        { buy: 'rise-quote', price: 1 },
+        { buy: 'fall-quote', price: 1 },
+    ]);
+    expect(session.getSnapshot().pairs).toMatchObject([{ mode: 'riseFall' }]);
 });

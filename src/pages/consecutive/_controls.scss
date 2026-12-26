@@ -1,0 +1,296 @@
+.cs {
+    fieldset {
+        border: none;
+        min-width: 0;
+    }
+
+    .cs-strategy,
+    .cs-risk {
+        padding: var(--cs-padding);
+    }
+
+    .cs-strategy {
+        display: grid;
+        gap: 1.5rem;
+    }
+
+    .cs-risk {
+        border-top: 1px solid var(--cs-line);
+    }
+
+    .cs-risk h3 small {
+        margin-inline-start: auto;
+        font-size: 1.2rem;
+        color: var(--cs-sub);
+    }
+
+    .cs-risk-fields {
+        display: grid;
+        gap: 1.4rem;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin-block: 1.4rem;
+
+        label:first-child {
+            grid-column: 1 / -1;
+        }
+    }
+
+    .cs-form-body label,
+    .cs-direction legend {
+        display: grid;
+        gap: 0.65rem;
+        font-weight: 600;
+        font-size: 1.3rem;
+        min-width: 0;
+    }
+
+    .cs-settings select,
+    .cs-settings input[type='number'],
+    .cs-trades select {
+        font-size: 1.4rem;
+        font-weight: 500;
+        min-width: 0;
+        width: 100%;
+        min-height: 4.4rem;
+        background: var(--cs-white);
+        color: var(--cs-ink);
+        border: 1px solid var(--cs-line);
+        border-radius: 0.8rem;
+        padding: 0.7rem 1rem;
+        text-overflow: ellipsis;
+
+        &:hover:not(:disabled) {
+            border-color: var(--cs-blue);
+        }
+    }
+
+    .cs-direction {
+        legend {
+            margin-bottom: 0.65rem;
+        }
+
+        > div {
+            display: flex;
+            gap: 0.4rem;
+            padding: 0.4rem;
+            border: 1px solid var(--cs-line);
+            background: var(--cs-tint);
+            border-radius: 1rem;
+        }
+
+        label {
+            flex: 1;
+            position: relative;
+        }
+
+        input {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            opacity: 0;
+            margin: 0;
+        }
+
+        input:not(:disabled) {
+            cursor: pointer;
+        }
+
+        input:focus-visible + span {
+            outline: 3px solid var(--cs-blue);
+        }
+
+        span {
+            display: grid;
+            place-items: center;
+            min-height: 4rem;
+            border-radius: 0.7rem;
+            color: var(--cs-sub);
+        }
+
+        input:checked + span {
+            background: var(--cs-white);
+            color: var(--cs-blue);
+            box-shadow: 0 1px 4px rgb(13 41 81 / 16%);
+        }
+    }
+
+    .cs-rule {
+        border-radius: 0.8rem;
+        background: var(--cs-soft);
+        color: var(--cs-blue);
+        align-items: start;
+        padding: 1.2rem;
+        font-size: 1.3rem;
+        line-height: 1.5;
+
+        svg {
+            margin-top: 0.15rem;
+        }
+    }
+
+    .cs-dialog {
+        margin: auto;
+        width: min(58rem, 94vw);
+        padding: 0;
+        border: 1px solid var(--cs-line);
+        border-radius: 1.6rem;
+        color: var(--cs-ink);
+        background: var(--cs-white);
+        max-height: 90svh;
+        box-shadow: 0 16px 80px rgb(9 25 48 / 20%);
+
+        &::backdrop {
+            background: rgb(13 28 51 / 45%);
+        }
+
+        &[open] {
+            display: flex;
+            flex-direction: column;
+        }
+    }
+
+    .cs-dialog-title {
+        padding: 1.6rem var(--cs-padding) 0;
+    }
+
+    .cs-select-actions {
+        display: flex;
+        padding-inline: var(--cs-padding);
+        gap: 1.8rem;
+
+        button {
+            color: var(--cs-blue);
+            font-size: 1.3rem;
+            font-weight: 600;
+            min-height: 4.4rem;
+        }
+
+        button:hover:not(:disabled) {
+            text-decoration: underline;
+        }
+    }
+
+    .cs-options {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+        gap: 0.8rem;
+        padding: 0.6rem var(--cs-padding) 1.6rem;
+        overflow: auto;
+        overscroll-behavior: contain;
+
+        label {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            min-height: 4.6rem;
+            padding: 0.7rem 1rem;
+            font-size: 1.35rem;
+            border-radius: 0.8rem;
+            border: 1px solid var(--cs-line);
+            cursor: pointer;
+
+            &[data-checked='true'] {
+                background: var(--cs-soft);
+                border-color: var(--cs-blue);
+            }
+        }
+
+        input {
+            width: 1.8rem;
+            height: 1.8rem;
+            margin: 0;
+            flex: none;
+            appearance: auto;
+        }
+    }
+
+    .cs-dialog-actions {
+        padding: 1.6rem var(--cs-padding);
+        border-top: 1px solid var(--cs-line);
+        font-size: 1.3rem;
+    }
+
+    .cs-trades {
+        padding: var(--cs-padding);
+    }
+
+    .cs-breakdown {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1.5rem;
+        margin-bottom: var(--cs-padding);
+
+        div {
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        dt {
+            color: var(--cs-sub);
+            font-size: 1.3rem;
+        }
+
+        dd {
+            font-size: 2rem;
+            font-weight: 650;
+        }
+    }
+
+    .cs-blocked {
+        margin-bottom: 1.5rem;
+        padding: 1rem;
+        background: var(--cs-tint);
+        border-radius: 0.8rem;
+
+        p {
+            display: flex;
+            justify-content: space-between;
+            margin-block: 0.8rem;
+        }
+    }
+
+    .digit-entry__history {
+        border-color: var(--cs-line);
+    }
+
+    .digit-entry__trade-list {
+        margin-top: 1.6rem;
+    }
+
+    .digit-entry__trade {
+        background: var(--cs-tint);
+        border-color: var(--cs-line);
+        padding: 1.6rem;
+    }
+
+    .digit-entry__trade-details {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 1rem;
+    }
+
+    .digit-entry__history-empty {
+        padding-block: 4rem;
+        font-size: 1.45rem;
+        text-align: center;
+        color: var(--cs-sub);
+    }
+
+    .digit-entry__tick-note {
+        color: var(--cs-sub);
+        margin-top: 1rem;
+    }
+
+    .digit-entry__history-actions button {
+        color: var(--cs-ink);
+        background: var(--cs-white);
+        border: 1px solid var(--cs-line);
+    }
+
+    .digit-entry__history-actions label {
+        display: flex;
+        align-items: center;
+        gap: 0.8rem;
+    }
+}

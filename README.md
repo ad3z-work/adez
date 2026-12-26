@@ -135,8 +135,9 @@ the AI tab also stops the session.
 Open **Digit Entry** next to **AI**. Choose Even, Odd, Over 4, or Under 5 and
 select an entry digit. Use the market checkboxes to choose one or more regular
 or one-second Volatility indices. All markets are selected initially. The session
-subscribes to your selection and submits a one-tick contract as soon as the chosen live digit
-appears and no order is pending or open. Deriv determines the execution tick.
+subscribes to your selection and submits a one-tick contract on each eligible fresh
+signal, including while earlier purchases await confirmation when Fast execution
+is On (the default). Deriv determines the execution tick.
 The entry digit triggers an order only when the previous tick on the same
 market fits the contract. Even requires an even digit, Odd an odd digit,
 Over 4 a digit from 5 to 9, and Under 5 a digit from 0 to 4. Over 4 and Under 5
@@ -145,12 +146,15 @@ keep their contract barriers at 4 and 5.
 Set your stake, take profit, stop loss, martingale multiplier, and the
 consecutive loss count at which the stake first increases. A win resets the
 loss streak. The bot checks the next stake against the remaining loss budget,
-tracks ticks during open contracts, and waits for a fresh signal after
-settlement. Switching tabs inside the app keeps the session running. **Stop**
-ends entries. The bot caps the next stake at the remaining stop-loss budget
-and stops at take profit or when no stake fits that budget. It pauses for disconnections, request limits and
-confirmed rejections, then resumes on fresh ticks. An unconfirmed purchase
-blocks entries until Deriv supplies a definitive outcome. Closing or reloading
+tracks ticks during open contracts, and never queues a past signal for later execution.
+Switching tabs inside the app keeps the session running. **Stop** ends entries.
+The full calculated stake must fit the remaining stop-loss budget after reserving
+all unresolved purchases. It is never silently reduced to the remaining balance.
+If pending contracts might free that budget, new orders wait for them to settle.
+Otherwise the session stops when its next stake cannot fit the loss budget, when
+the calculated amount exceeds supported currency precision, or at take profit.
+It pauses for disconnections, request limits and confirmed rejections, then
+resumes on fresh ticks. Closing or reloading
 the browser page ends the in-memory session.
 
 **Trade history** shows the market, outcome, stake, P/L, trigger digit, next
@@ -162,27 +166,117 @@ does not change session P/L or interrupt an active order.
 matches blocked by an active order, connection, cooldown, or risk limit.
 Blocked matches are never replayed after the original tick.
 
+**Fast execution** defaults to On. An explicit Off selection waits for the prior
+order to resolve. With On, the next continuous live tick estimates the result for
+immediate martingale sizing until Deriv settles the order. Estimates are provisional:
+network or broker timing can place settlement on a different tick. Late official
+results correct future sizing in purchase order, never in reply-arrival order;
+they cannot retroactively change already sent orders. Digit Entry sends orders on
+one market at a time, including in Fast execution. Other selected markets can
+qualify again after all outstanding orders on the active market resolve.
+Outstanding stakes count
+against the stop-loss budget, and request limits still apply.
+Fast execution keeps scanning after a confirmation timeout while the unresolved
+stake remains reserved. A shared settlement subscription avoids one additional
+subscription request per trade. Pending/open orders, reserved stake and the active
+market are visible alongside the entry counters. Duplicate or out-of-order quotes
+never trigger extra orders. A feed gap, invalid timestamp or precision change
+clears previous-digit signals and pending live predictions. If that leaves a trade
+result unknown, its next martingale step waits for the official outcome instead
+of guessing. Only fresh qualifying ticks can submit new orders.
+
 ### Consecutive
 
-Choose Even or Odd and select one or more Volatility markets. Each market has
-its own streak. On three matching digits in a row, the bot submits a one-tick
-order immediately to target the next digit. A longer streak can qualify again
-on subsequent ticks. Deriv determines the execution tick. Only one order can
-be pending or open at a time, and blocked signals are counted in the session.
+Open **Consecutive → Live scanner** to preview public Deriv ticks without signing in.
+Choose **Markets**, check the indices to follow and apply the selection.
+The scanner keeps up to ten recent digits per market with the newest on the right.
+Expand a row to inspect the current Even, Odd, Over 4 and Under 5 streaks.
+The progress bars count toward your selected signal. A check mark shows the
+qualifying contract, which may be the opposite of the streak in Reverse.
+The preview cannot submit orders. A gap in the expected tick sequence clears
+that market's progress. The connection and first quote have separate startup
+timeouts. If a live market goes quiet for eight seconds, the scanner retries
+that subscription individually and waits for fresh ticks. Other markets
+keep their digits and progress. A full feed outage reconnects automatically.
+
+Open **Settings** on smaller screens or use **Trade settings** on desktop.
+Connect a Deriv account and review the account type, stake and risk limits
+before selecting **Start bot**. Real accounts use real money. Trading starts
+with fresh ticks and the scanner switches to the trading session's own feed.
+**Start bot** arms the session immediately and waits for fresh qualifying ticks.
+**Stop bot** immediately disables new orders and shows the bot as stopped. It
+cannot cancel a purchase already sent to Deriv. Outstanding trades keep their
+reservations and continue reconciling in the background, including replies that
+arrive after a timeout. Start stays disabled while these trades are unresolved
+so a new session cannot reuse their money or receive their late results.
+**Trades** shows the order history, signal counts and reasons for blocked
+matches. The scanner needs no additional environment variables.
+
+**Confirmed P/L** contains official settled results. **Live estimate** also
+includes pending losses inferred from a continuous next tick and pending wins
+whose actual payout has been returned by Deriv. A winning digit without a known
+payout is not assigned a guessed profit. The page counts orders still awaiting
+an outcome or payout and shows **Worst-case P/L** after subtracting all reserved
+stakes from confirmed profit. Currency-unit arithmetic avoids accumulating
+floating-point rounding differences at the configured limits.
+
+Risk checks run before a tick can submit another order. A live loss estimate at
+the stop-loss limit stops new entries; a fully priced live estimate at take
+profit does the same without waiting for official settlement. A live stop is
+protective and remains stopped if a later correction changes the result. The
+broker determines the actual entry/exit ticks and final payout, so estimates
+can differ from final profit. Open contracts can still change P/L after Stop.
+Unconfirmed exposure always remains included in the loss budget.
+
+Choose Even, Odd, Over 4, Under 5, or either Both option and select one or more Volatility markets. Each market has
+its own streak. Choose how many consecutive digits to wait for (1–10, default 3).
+**All four** evaluates both digit groups independently. If both groups
+qualify on the same tick, the bot can submit two orders on the active market.
+Both contracts share a martingale loss counter. Two estimated losses can
+increase the next stake twice, subject to the remaining stop-loss budget.
+Choose **Continue** to watch the matching digit group or **Reverse** to
+watch the opposite group. For example, Even with Reverse watches odd digits
+and submits an Even order.
+With **Continue**, the bot submits immediately when the streak reaches
+the threshold. Every further matching live tick triggers another one-tick
+order on the same market, even if a previous purchase or settlement is
+still pending. For Odd with a threshold of 3, digits `1, 3, 5, 7, 9, 2`
+trigger orders after `5`, `7` and `9`. The `2` breaks the streak. The bot
+continues scanning and waits for three new odd digits before entering again.
+In All four, each group follows its own streak.
+
+Both directions keep scanning after a confirmation timeout while the
+unconfirmed stake remains reserved. Only one market trades at a time.
+Continue keeps the first market through the streak even if a win settles
+before the next tick. Outstanding orders keep that market reserved until resolved.
+New stakes use the next observed digit as an estimate for pending orders.
+Deriv's actual settlement replaces the estimate for future stakes. All
+outstanding stakes count against the stop-loss budget. A confirmed win resets
+the confirmed loss streak. Reverse also resets its signal on a win.
+Deriv determines the execution tick. If a confirmed loss contradicts
+a Continue estimate, only that same run can be reset. A newer streak is
+unaffected. Connection gaps, request limits and risk controls can prevent
+orders. Blocked signals are counted in the session.
 
 ### Hedging
 
-Open **Hedging** next to **Digit Entry**, select an active Volatility market
-(including 1s markets), and set the stake per leg, take profit, stop loss, and
+Open **Hedging**, choose a contract pair and a market, and set the stake per
+leg, take profit, stop loss, and
 martingale multiplier. A multiplier of `1` keeps the stake fixed.
 
-The bot gets a quote for Only Ups (`RUNHIGH`) and Only Downs (`RUNLOW`), then sends both
-two-tick purchases back-to-back. It waits for both legs to settle before
+Choose three-tick Only Ups (`RUNHIGH`) paired with two-tick Only Downs
+(`RUNLOW`), or two-tick Rise (`CALL`) paired with two-tick Fall (`PUT`).
+Only Ups / Only Downs lists active Volatility markets, including 1s markets.
+Rise / Fall lists active Step Index markets.
+Select a Step Index to see live two-tick Rise and Fall results from comparable
+historical samples. The analysis panel is informational and paired orders use
+the bot's existing Start and Stop controls.
+The bot sends both purchases back-to-back and waits for both legs to settle before
 starting another pair. Either win resets the stake to the base amount, even
 when the combined P/L is negative. Two losses increase the next stake.
 
 Deriv processes the purchases separately. Trade history shows whether the
-reported entry and exit prices and timestamps matched. A fully settled pair
+reported entry prices and timestamps matched. A fully settled pair
 can be followed by another pair even if the reported ticks differ. An incomplete
 pair stops new orders. If a purchase or settlement remains unconfirmed, check
 Deriv trade history before restarting. Stopping prevents future purchases
@@ -201,12 +295,14 @@ SmartCharts engine assets are copied into `dist/js/smartcharts/` during the buil
 ### Deploy to Netlify
 
 Import this repository into Netlify. The included `netlify.toml` selects Node
-22, runs `npm run build`, publishes `dist`, and serves the app for direct route
+24, runs `npm run build`, publishes `dist`, and serves the app for direct route
 visits.
 
 Set `NEXT_PUBLIC_DERIV_APP_ID` for OAuth and
 `NEXT_PUBLIC_DERIV_PAT_APP_ID` for API Login in Netlify's build environment.
-Set `NEXT_PUBLIC_DERIV_ENV=production` for production Deriv endpoints.
+The Netlify configuration defaults to production Deriv endpoints and root-relative
+assets. Leave the base directory at the repository root. Local environment files
+are intentionally excluded from Git and do not transfer to Netlify.
 Register the deployed HTTPS callback URL in your Deriv OAuth application
 before using OAuth. Rebuild after editing build-time variables. Keep personal
 access tokens out of Git and out of build-time variables.

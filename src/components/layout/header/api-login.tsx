@@ -93,6 +93,7 @@ export default function ApiLogin({ dialogRef }: { dialogRef: RefObject<HTMLDialo
 
     return (
         <dialog
+            id='api-login-dialog'
             ref={dialogRef}
             className='api-login'
             aria-labelledby='api-login-title'
