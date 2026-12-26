@@ -4,7 +4,7 @@ out/
 coverage/
 .netlify/
 .openai/
-.env
+.env.local
 .env.*
 !.env.example
 *.log
