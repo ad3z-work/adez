@@ -11,6 +11,7 @@ import {
     storePersonalToken,
 } from '@/services/deriv-personal-token.service';
 import { DerivWSAccountsService, type DerivAccount } from '@/services/derivws-accounts.service';
+import { forgetDevice, rememberDevice } from '@/services/remembered-login';
 
 function getErrorMessage(error: unknown) {
     switch (error instanceof Error ? error.message : '') {
@@ -32,6 +33,7 @@ export default function ApiLogin({ dialogRef }: { dialogRef: RefObject<HTMLDialo
     const [selectedId, setSelectedId] = useState('');
     const [error, setError] = useState('');
     const [isBusy, setIsBusy] = useState(false);
+    const [remember, setRemember] = useState(true);
     const credential = useRef('');
     const configured = Boolean(process.env.NEXT_PUBLIC_DERIV_PAT_APP_ID?.trim());
 
@@ -70,11 +72,18 @@ export default function ApiLogin({ dialogRef }: { dialogRef: RefObject<HTMLDialo
             startingSession = true;
             clearAuthInfo();
             storePersonalToken(credential.current);
-            DerivWSAccountsService.storeAccounts([selected]);
+            DerivWSAccountsService.storeAccounts(accounts);
             localStorage.setItem('active_loginid', selected.account_id);
             localStorage.setItem('account_type', selected.account_type);
             await api_base.init(true);
             await firstValueFrom(authData$.pipe(filter(data => data?.loginid === selected.account_id), timeout(15_000)));
+            if (remember) {
+                try {
+                    await rememberDevice(credential.current, selected, accounts);
+                } catch {
+                    window.alert(localize('Signed in for this tab only. Your browser could not save the session.'));
+                }
+            } else forgetDevice();
             dialogRef.current?.close();
         } catch (failure) {
             if (startingSession) {
@@ -110,7 +119,7 @@ export default function ApiLogin({ dialogRef }: { dialogRef: RefObject<HTMLDialo
                     {accounts.length === 0 ? (
                         <>
                             <p id='api-login-hint'>
-                                {localize('Enter a Deriv Personal Access Token with Trade permission. This browser tab keeps the token until you sign out or close the tab.')}
+                                {localize('Enter a Deriv Personal Access Token with Trade permission. On another device, use Log in to verify your Deriv email or enter your token here.')}
                             </p>
                             <label htmlFor='api-login-token'>{localize('Personal Access Token')}</label>
                             <input
@@ -151,6 +160,11 @@ export default function ApiLogin({ dialogRef }: { dialogRef: RefObject<HTMLDialo
                             )}
                         </>
                     )}
+                    <label className='api-login__remember'>
+                        <input type='checkbox' checked={remember} disabled={isBusy}
+                            onChange={event => setRemember(event.target.checked)} />
+                        {localize('Keep me signed in on this trusted device')}
+                    </label>
                     {error && <p id='api-login-error' className='api-login__error' role='alert'>{error}</p>}
                     <div className='api-login__actions'>
                         <Button

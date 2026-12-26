@@ -33,6 +33,7 @@ type SubscriptionPromise = Promise<{
 }>;
 
 type TApiBaseApi = {
+    balance: () => Promise<{ balance?: { loginid: string; balance: number | string } }>;
     connection: {
         readyState: keyof typeof socket_state;
         addEventListener: (event: string, callback: () => void) => void;
@@ -247,9 +248,11 @@ class APIBase {
                 setAccountList([]);
                 setAuthData(null);
 
-                // Clear necessary storage items
-                localStorage.removeItem('active_loginid');
-                localStorage.removeItem('account_type');
+                // Preserve the selected PAT account across network outages. Never fall back to another account.
+                if (!getPersonalToken()) {
+                    localStorage.removeItem('active_loginid');
+                    localStorage.removeItem('account_type');
+                }
                 localStorage.removeItem('accountsList');
                 localStorage.removeItem('clientAccounts');
             }

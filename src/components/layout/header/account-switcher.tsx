@@ -6,6 +6,7 @@ import Text from '@/components/shared_ui/text';
 import { api_base } from '@/external/bot-skeleton/services/api/api-base';
 import { useApiBase } from '@/hooks/useApiBase';
 import { useStore } from '@/hooks/useStore';
+import { isAiRunActive } from '@/services/ai-run-lock';
 import { isDemoAccount } from '@/utils/account-helpers';
 import { Localize } from '@deriv-com/translations';
 import { TAccountSwitcher } from './common/types';
@@ -14,12 +15,14 @@ import './account-switcher.scss';
 
 const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
     const [isOpen, setIsOpen] = useState(false);
+    const [resetting, setResetting] = useState(false);
+    const [notice, setNotice] = useState('');
     const wrapperRef = useRef<HTMLDivElement>(null);
     const { accountList, activeLoginid } = useApiBase();
     const { client, run_panel } = useStore() ?? {};
 
-    const is_bot_running = run_panel?.is_running || api_base.is_running;
-    const isSingleAccount = !accountList || accountList.length <= 1;
+    const is_bot_running = run_panel?.is_running || run_panel?.has_open_contract || api_base.is_running;
+    const isSingleAccount = (!accountList || accountList.length <= 1) && !activeAccount?.isVirtual;
 
     useEffect(() => {
         const handleClickOutside = (e: MouseEvent) => {
@@ -45,11 +48,16 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
 
     const handleAccountSelect = useCallback(
         (loginid: string) => {
+            if (resetting || is_bot_running || isAiRunActive()) {
+                setNotice('Wait for trading or balance updates to finish.');
+                return;
+            }
+            setNotice('');
             localStorage.setItem('active_loginid', loginid);
             client?.checkAndRegenerateWebSocket();
             setIsOpen(false);
         },
-        [client]
+        [client, resetting, is_bot_running]
     );
 
     const formattedAccounts = useMemo(() => {
@@ -59,7 +67,7 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
                 loginid: account.loginid,
                 currency: account.currency,
                 balance: addComma(Number(account.balance ?? 0).toFixed(getDecimalPlaces(account.currency))),
-                isVirtual: isDemoAccount(account.loginid),
+                isVirtual: account.is_virtual == null ? isDemoAccount(account.loginid) : Boolean(account.is_virtual),
                 isActive: account.loginid === activeLoginid,
             }))
             .sort((a, b) => (a.isActive ? -1 : b.isActive ? 1 : 0));
@@ -69,6 +77,39 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
 
     const { currency, isVirtual, balance } = activeAccount;
     const showChevron = !isSingleAccount && !is_bot_running;
+
+    async function resetBalance() {
+        if (!isVirtual || !activeLoginid || resetting) return;
+        if (is_bot_running || isAiRunActive()) {
+            setNotice('Stop trading before resetting your demo balance.');
+            return;
+        }
+        setResetting(true);
+        setNotice('');
+        try {
+            const { getPersonalToken } = await import('@/services/deriv-personal-token.service');
+            const { DerivWSAccountsService } = await import('@/services/derivws-accounts.service');
+            const { getAuthInfo } = await import('@/external/deriv-core');
+            const personal = getPersonalToken();
+            const token = personal || getAuthInfo()?.access_token;
+            if (!token || isAiRunActive() || api_base.is_running) throw new Error();
+            await DerivWSAccountsService.resetDemoBalance(activeLoginid, token, Boolean(personal));
+            setNotice('Demo balance reset.');
+            if (localStorage.getItem('active_loginid') === activeLoginid) {
+                await api_base.api.balance().then(({ balance }) => {
+                    if (balance?.loginid === activeLoginid && localStorage.getItem('active_loginid') === activeLoginid) {
+                        client?.setBalance(String(balance.balance));
+                    }
+                }).catch(() => setNotice('Reset complete. Waiting for the balance update.'));
+            }
+        } catch (error) {
+            setNotice(error instanceof Error && error.message === 'RESET_403'
+                ? 'Deriv denied the reset. Check account permissions.'
+                : 'Could not confirm the reset. Check your demo balance before retrying.');
+        } finally {
+            setResetting(false);
+        }
+    }
 
     return (
         <div className='acc-info__wrapper' ref={wrapperRef}>
@@ -140,7 +181,8 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
                 </div>
             </AccountInfoWrapper>
             {isOpen && (
-                <div className='acc-dropdown' role='listbox'>
+                <div className='acc-dropdown'>
+                    <div role='listbox'>
                     {formattedAccounts.map(account => (
                         <div
                             key={account.loginid}
@@ -172,6 +214,7 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
                                 )}
                             </Text>
                             <Text size='xs' weight='bold' className='acc-dropdown__balance'>
+                                {account.loginid} ·{' '}
                                 {account.currency ? (
                                     `${account.balance} ${getCurrencyDisplayCode(account.currency)}`
                                 ) : (
@@ -180,6 +223,13 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
                             </Text>
                         </div>
                     ))}
+                    </div>
+                    {isVirtual && (
+                        <button type='button' className='acc-dropdown__reset' disabled={resetting} onClick={resetBalance}>
+                            {resetting ? 'Resetting…' : 'Reset demo balance'}
+                        </button>
+                    )}
+                    {notice && <p role='status' className='acc-dropdown__notice'>{notice}</p>}
                 </div>
             )}
         </div>

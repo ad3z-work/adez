@@ -81,9 +81,17 @@ Use `NEXT_PUBLIC_DERIV_ENV=production` for production accounts and HTTPS for a d
 
 Beside **Sign up**, open **API Login** and enter a Deriv Personal Access Token with **Trade**
 permission. Select the Options account you want to connect. Running a strategy on a
-**Real money** account can place trades using its real funds. The token is kept in the
-browser tab's session storage for reconnection and removed at logout. To use another
-Options account with API Login, sign out and select it when reconnecting.
+**Real money** account can place trades using its real funds. Keep me signed in
+remembers the selected account and encrypted token in this browser's IndexedDB.
+Turn it off on shared devices. The key is available to this site's scripts, so
+anyone with access to the browser profile can use a remembered account. Signing
+out clears the saved login. Clearing site data or revoking the token requires
+another login. On a different device use Deriv's **Log in** with the same verified
+account or enter the token again. Credentials are never synced by email.
+Open the header balance to switch between active Demo and Real Options accounts
+available to your login. Stop trading and wait for outstanding orders first.
+On Demo, **Reset demo balance** asks Deriv to restore its default virtual balance.
+The reset requires permission from Deriv and is unavailable for real accounts.
 
 ### Rotate markets after a trade
 

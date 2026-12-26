@@ -3,7 +3,7 @@ import { clearAuthInfo } from '@/external/deriv-core';
 import { observer as globalObserver } from '@/external/bot-skeleton/utils/observer';
 import { ErrorLogger } from '@/utils/error-logger';
 import { reloadPage, replaceUrl } from '@/utils/navigation-utils';
-import { getPersonalToken } from '@/services/deriv-personal-token.service';
+import { clearPersonalToken, getPersonalToken } from '@/services/deriv-personal-token.service';
 
 /**
  * Hook to handle invalid token events by clearing auth data and redirecting to OAuth login
@@ -29,6 +29,7 @@ export const useInvalidTokenHandler = (): { unregisterHandler: () => void } => {
             sessionStorage.clear();
 
             if (wasPersonalToken) {
+                clearPersonalToken();
                 reloadPage();
                 return;
             }

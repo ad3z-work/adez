@@ -727,11 +727,31 @@
     top: calc(100% + 4px);
     right: 0;
     z-index: 3;
-    min-width: 16rem;
+    min-width: 21rem;
+    max-height: 70vh;
+    @media (max-width: 926px) {
+        left: 0;
+        right: auto;
+    }
     background-color: var(--general-main-2);
     border-radius: $BORDER_RADIUS;
     box-shadow: 0 8px 16px 0 var(--shadow-menu);
-    overflow: hidden;
+    overflow-y: auto;
+
+    &__reset, &__notice {
+        width: 100%;
+        padding: 1.2rem;
+        font-size: 1.3rem;
+        color: var(--text-prominent);
+    }
+
+    &__reset {
+        min-height: 44px;
+        background: var(--general-section-1);
+        font-weight: 600;
+        cursor: pointer;
+        border: 0;
+    }
 
     &__account {
         display: flex;

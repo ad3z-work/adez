@@ -188,4 +188,12 @@ describe('AccountSwitcher', () => {
         fireEvent.click(trigger);
         expect(trigger).toHaveAttribute('aria-expanded', 'true');
     });
+
+    it('offers reset even when only a demo account is available', () => {
+        const { useApiBase } = require('@/hooks/useApiBase');
+        useApiBase.mockReturnValue({ accountList: [mockAccountList[1]], activeLoginid: 'VRTC456' });
+        render(<AccountSwitcher activeAccount={{ ...mockActiveAccount, isVirtual: true }} />);
+        fireEvent.click(screen.getByTestId('dt_acc_info'));
+        expect(screen.getByRole('button', { name: 'Reset demo balance' })).toBeEnabled();
+    });
 });

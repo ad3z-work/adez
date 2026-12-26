@@ -349,6 +349,21 @@
         outline-offset: 2px;
     }
 
+    label.api-login__remember {
+        display: flex;
+        align-items: center;
+        gap: 0.8rem;
+        margin-top: 1.2rem;
+        cursor: pointer;
+
+        input {
+            width: 1.8rem;
+            min-height: 1.8rem;
+            flex-shrink: 0;
+            padding: 0;
+        }
+    }
+
     &__error {
         color: var(--text-loss-danger);
     }

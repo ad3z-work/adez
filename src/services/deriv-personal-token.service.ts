@@ -1,13 +1,19 @@
+import { forgetDevice } from './remembered-login';
 import { DerivWSAccountsService, type DerivAccount } from './derivws-accounts.service';
 
 const TOKEN_KEY = 'deriv_personal_access_token';
 
 export const getPersonalToken = () => sessionStorage.getItem(TOKEN_KEY);
-export const clearPersonalToken = () => sessionStorage.removeItem(TOKEN_KEY);
+export const clearPersonalToken = () => {
+    sessionStorage.removeItem(TOKEN_KEY);
+    forgetDevice();
+};
 export const storePersonalToken = (token: string) => sessionStorage.setItem(TOKEN_KEY, token);
 export const getPersonalTokenAccount = () => {
     const accounts = DerivWSAccountsService.getStoredAccounts();
-    return accounts?.length === 1 ? accounts[0] : undefined;
+    const selected = localStorage.getItem('active_loginid');
+    return selected ? accounts?.find(item => item.account_id === selected && item.status === 'active')
+        : accounts?.length === 1 ? accounts[0] : undefined;
 };
 
 export async function getPersonalTokenAccounts(token: string): Promise<DerivAccount[]> {
@@ -29,6 +35,15 @@ export async function getPersonalTokenAccounts(token: string): Promise<DerivAcco
 export async function getPersonalTokenSocketURL(token: string): Promise<string> {
     const account = getPersonalTokenAccount();
     if (!account) throw new Error('PAT_ACCOUNT_UNAVAILABLE');
+
+    // Older saved sessions retained only the selected account. Restore the other
+    // choices without changing the account used for this connection.
+    if (DerivWSAccountsService.getStoredAccounts()?.length === 1 && getPersonalToken() === token) {
+        const available = await getPersonalTokenAccounts(token).catch(() => []);
+        if (getPersonalToken() === token && available.some(item => item.account_id === account.account_id)) {
+            DerivWSAccountsService.storeAccounts(available);
+        }
+    }
 
     const { data } = await DerivWSAccountsService.requestWithPersonalToken<{ data: { url: string } }>(
         `accounts/${encodeURIComponent(account.account_id)}/otp`,

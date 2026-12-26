@@ -72,11 +72,28 @@ export class DerivWSAccountsService {
                 headers: { Authorization: `Bearer ${token}`, 'Deriv-App-ID': appId },
                 cache: 'no-store',
                 redirect: 'error',
-                signal: AbortSignal.timeout(12_000),
+                signal: AbortSignal.timeout?.(12_000),
             }
         );
         if (!response.ok) throw new Error(`PAT_HTTP_${response.status}`);
         return response.json();
+    }
+
+    static async resetDemoBalance(id: string, token: string, personal: boolean) {
+        const account = this.getStoredAccounts()?.find(item => item.account_id === id);
+        if (!token || !id || localStorage.getItem('active_loginid') !== id ||
+            account?.account_type !== 'demo' || account.status !== 'active') throw new Error('DEMO_REQUIRED');
+        const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+        if (personal) {
+            const appId = process.env.NEXT_PUBLIC_DERIV_PAT_APP_ID?.trim();
+            if (!appId) throw new Error('PAT_APP_NOT_CONFIGURED');
+            headers['Deriv-App-ID'] = appId;
+        }
+        const base = this.getDerivWSBaseURL() + brandConfig.platform.derivws.directories.options;
+        const result = await fetch(new URL(`accounts/${encodeURIComponent(id)}/reset-demo-balance`, base), {
+            method: 'POST', headers, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout?.(12000),
+        });
+        if (!result.ok) throw new Error(`RESET_${result.status}`);
     }
 
     static isOptionsSocket(url: URL, accountType: DerivAccount['account_type']): boolean {
