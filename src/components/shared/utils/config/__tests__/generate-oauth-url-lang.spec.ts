@@ -43,6 +43,14 @@ describe('generateOAuthURL language', () => {
         expect(buildAuthorizationUrl).toHaveBeenCalledWith(expect.objectContaining({ lang: code }));
     });
 
+    it('uses the registered root URL including the trailing slash for both flows', async () => {
+        await generateOAuthURL();
+        await generateOAuthURL('registration');
+        const expected = expect.objectContaining({ redirectUri: window.location.origin + '/' });
+        expect(buildAuthorizationUrl).toHaveBeenLastCalledWith(expected);
+        expect(buildSignUpUrl).toHaveBeenLastCalledWith(expected);
+    });
+
     it('hands the sign-up builder the same language', async () => {
         (getInitialLanguage as jest.Mock).mockReturnValue('FR');
         await generateOAuthURL('registration');
