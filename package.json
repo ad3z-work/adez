@@ -38,6 +38,7 @@
     "html-react-parser": "^5.1.18",
     "i18next": "^26.3.1",
     "js-cookie": "^3.0.7",
+    "lightweight-charts": "^5.4.0",
     "localforage": "^1.10.0",
     "lz-string": "^1.5.0",
     "mobx": "^6.12.3",

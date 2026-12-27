@@ -14,19 +14,20 @@ export const tabs_title: TTabsTitle = Object.freeze({
 export const DBOT_TABS: TDashboardTabIndex = Object.freeze({
     DASHBOARD: 0,
     BOT_BUILDER: 1,
-    AI: 2,
-    DIGIT_ENTRY: 3,
-    CONSECUTIVE: 4,
-    ALTERNATING: 5,
-    HEDGING: 6,
-    CHART: 7,
-    TUTORIAL: 8,
+    FOREX: 2,
+    AI: 3,
+    DIGIT_ENTRY: 4,
+    CONSECUTIVE: 5,
+    ALTERNATING: 6,
+    HEDGING: 7,
+    CHART: 8,
+    TUTORIAL: 9,
 });
 
 export const MAX_STRATEGIES = 10;
 
 export const TAB_IDS = [
-    'id-dbot-dashboard', 'id-bot-builder', 'id-ai', 'id-digit-entry', 'id-consecutive', 'id-alternating', 'id-hedging', 'id-charts', 'id-tutorials',
+    'id-dbot-dashboard', 'id-bot-builder', 'id-forex', 'id-ai', 'id-digit-entry', 'id-consecutive', 'id-alternating', 'id-hedging', 'id-charts', 'id-tutorials',
 ];
 
 export const DEBOUNCE_INTERVAL_TIME = 500;

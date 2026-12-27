@@ -374,3 +374,15 @@ Fast Martingale uses the next live digit from each order's own market as a provi
 ## Loading and caching
 
 Direct visits to Consecutive and Alternating defer Blockly initialization until leaving the scanner tabs. After initialization the editor stays mounted. The active tab bundle loads during startup and the remaining tabs load on navigation intent. The public instrument list is reused in memory for up to 60 seconds. Quotes, balances and orders are never served from that cache. Netlify caches fingerprinted production JS and CSS under /static/ for one year. Keep filenames content-hashed in those directories.
+
+## Forex Robot
+
+Open #forex next to Bot Builder. This analysis-only page uses the configured Deriv public WebSocket for gold and major currency pairs. No extra keys are needed. It requests up to 150 candles, refreshes open markets every 15 seconds and pauses background requests when hidden. Closed, delayed or disconnected markets do not display actionable levels.
+
+Completed candles drive EMA 20/50 trend, simple 14-period RSI and mean true range. Conditional breakout levels use 20-bar extremes, a 1.5 ATR stop and 2:1 target before costs. These rules have no validated win rate and do not execute trades.
+
+Forex Robot automatically compares 1m, 5m, 15m, 30m, 1h, 4h and daily data. The 5m setup requires five agreeing EMA trends, no opposing 1h/4h/daily trend, matching price structure, two separate breakout-zone tests, and confirming tick activity. Tick volume counts Deriv price updates, not transactions. Pressure and zones infer potential interest from price movement and do not identify market participants. Historical activity is timestamped when closed. No forecast accuracy has been established.
+
+The Forex Robot chart uses [TradingView Lightweight Charts™](https://www.tradingview.com/) (Copyright © 2025 TradingView, Inc., Apache 2.0) with Deriv candles. Interval buttons change only the view. The robot still checks all seven periods. EMA lines include the forming candle, while analysis uses completed candles. S/R toggles support and resistance. Expand opens a larger chart and Escape restores it.
+
+The Forex Robot overview automatically scans all 11 supported instruments across seven timeframes through one public socket. Up to six data requests run concurrently. Selecting an instrument changes the chart without restarting the watchlist. Closed markets show historical readings only. Hidden tabs suspend scanning and reconnect on return.

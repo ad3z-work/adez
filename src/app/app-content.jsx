@@ -39,7 +39,7 @@ const PreviewBranding =
 // switching tabs preserves the workspace, listeners and any running strategy.
 const Workspace = () => {
     const { hash } = useLocation();
-    const scanner = hash === '#consecutive' || hash === '#alternating';
+    const scanner = hash === '#forex' || hash === '#consecutive' || hash === '#alternating';
     const [mounted, setMounted] = React.useState(!scanner);
     useEffect(() => {
         if (!scanner) setMounted(true);
