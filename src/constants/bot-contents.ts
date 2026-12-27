@@ -17,15 +17,16 @@ export const DBOT_TABS: TDashboardTabIndex = Object.freeze({
     AI: 2,
     DIGIT_ENTRY: 3,
     CONSECUTIVE: 4,
-    HEDGING: 5,
-    CHART: 6,
-    TUTORIAL: 7,
+    ALTERNATING: 5,
+    HEDGING: 6,
+    CHART: 7,
+    TUTORIAL: 8,
 });
 
 export const MAX_STRATEGIES = 10;
 
 export const TAB_IDS = [
-    'id-dbot-dashboard', 'id-bot-builder', 'id-ai', 'id-digit-entry', 'id-consecutive', 'id-hedging', 'id-charts', 'id-tutorials',
+    'id-dbot-dashboard', 'id-bot-builder', 'id-ai', 'id-digit-entry', 'id-consecutive', 'id-alternating', 'id-hedging', 'id-charts', 'id-tutorials',
 ];
 
 export const DEBOUNCE_INTERVAL_TIME = 500;

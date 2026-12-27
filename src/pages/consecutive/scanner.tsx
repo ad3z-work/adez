@@ -77,14 +77,14 @@ const ScannerRow = memo(function ScannerRow({
 }: RowProps) {
     const [expanded, setExpanded] = useState(false);
     const target = strategy.streakLength;
-    const signals = getScannerSignals(digits, strategy, progress);
+    const signals = strategy.skipStreak ? [] : getScannerSignals(digits, strategy, progress);
     const count = Math.max(0, ...signals.map(signal => signal.count));
     const qualified = signals.filter(signal => signal.count >= target);
     const locked = Boolean(active && active !== market.symbol);
     const isActive = active === market.symbol;
     const stage = !digits.length
         ? 'offline'
-        : qualified.length
+        : strategy.skipStreak || qualified.length
           ? 'ready'
           : count > 0 && count === target - 1
             ? 'near'
@@ -97,7 +97,7 @@ const ScannerRow = memo(function ScannerRow({
             : stage === 'near'
               ? localize('1 away')
               : stage === 'ready'
-                ? qualified.map(signal => nameOf(signal.contract)).join(' + ')
+                ? strategy.skipStreak ? (locked ? localize('Standby') : localize('No filter')) : qualified.map(signal => nameOf(signal.contract)).join(' + ')
                 : localize('Watching');
     const fast = market.symbol.startsWith('1HZ');
     return (
@@ -239,9 +239,9 @@ export default function Scanner({ markets, symbols, strategy, session, error, re
                             : localize('Connecting…')}
                 </span>
                 <span className='cs-criteria'>
-                    {watch} · {strategy.streakLength}{' '}
+                    {watch} · {strategy.skipStreak ? localize('Continuous') : <>{strategy.streakLength}{' '}
                     {strategy.streakLength === 1 ? localize('digit') : localize('digits')} ·{' '}
-                    {strategy.reverseStreak ? localize('Reverse') : localize('Continue')}
+                    {strategy.reverseStreak ? localize('Reverse') : localize('Continue')}</>}
                 </span>
             </div>
             {error && !running ? (

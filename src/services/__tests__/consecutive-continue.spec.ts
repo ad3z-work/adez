@@ -233,3 +233,183 @@ test('Continue reserves unresolved stakes and respects the configured stop-loss 
     expect(orders()).toHaveLength(2);
     expect(session.getSnapshot()).toMatchObject({ outstandingStake: 2, blockedEntries: { riskLimit: 1 } });
 });
+
+test('Alternating waits for settlement and a fresh tick, then wraps to the first market', async () => {
+    const { tick, orders, settle, session } = start({ rotateAfterLosses: 0, streakLength: 1 }, true);
+    tick(3, other);
+    expect(orders()).toHaveLength(0);
+    tick(1);
+    tick(3);
+    tick(5, other);
+    expect(orders()).toHaveLength(1);
+    await settle(1, 0.9);
+    tick(7);
+    expect(orders()).toHaveLength(1);
+    tick(9, other);
+    await settle(2, -1);
+    tick(1);
+    expect(orders().map(order => order.parameters.underlying_symbol)).toEqual([first, other, first]);
+    expect(orders()[2].price).toBe(2.1);
+    session.stop();
+});
+
+test.each([1, 2])('Alternating switches after %i consecutive losses and resets on wins', async count => {
+    const { tick, orders, settle, session } = start({ rotateAfterLosses: count, streakLength: 1 }, true);
+    const outcomes = count === 1 ? [1, -1] : [-1, 1, -1, -1];
+    for (const [index, profit] of outcomes.entries()) {
+        tick(3, other);
+        tick(3);
+        expect(orders()[index].parameters.underlying_symbol).toBe(first);
+        await settle(index + 1, profit);
+    }
+    tick(7, other);
+    expect(orders()[outcomes.length].parameters.underlying_symbol).toBe(other);
+    session.stop();
+});
+
+test('Alternating uses the net result of both contracts even with out-of-order settlements', async () => {
+    const { tick, orders, settle, session } = start({ rotateAfterLosses: 1, streakLength: 1, allContracts: true }, true);
+    tick(7);
+    expect(orders()).toHaveLength(2);
+    await settle(2, -1);
+    tick(7, other);
+    expect(orders()).toHaveLength(2);
+    await settle(1, 0.95);
+    expect(session.getSnapshot().activeMarket).toBe(other);
+    session.stop();
+});
+
+test('Alternating rejects a single selected market', () => {
+    expect(() => start({ symbols: [first], rotateAfterLosses: 0 })).toThrow(/at least two/);
+});
+
+test('continuous mode ignores nonmatching digits and only sends once per settled entry', async () => {
+    const { tick, orders, settle, session } = start({ skipStreak: true, rotateAfterLosses: 0 }, true);
+    tick(2);
+    tick(4);
+    expect(orders()).toHaveLength(1);
+    expect(orders()[0].parameters.contract_type).toBe('DIGITODD');
+    await settle(1, -1);
+    tick(6, other);
+    expect(orders()[1].parameters.underlying_symbol).toBe(other);
+    expect(orders()[1].price).toBe(2.1);
+    session.stop();
+});
+
+test('random mode draws at start and only switches when the loss rule is met', async () => {
+    const { tick, orders, settle, session } = start({
+        skipStreak: true, randomMarkets: true, rotateAfterLosses: 1, bothParities: true,
+    }, true);
+    const initial = session.getSnapshot().activeMarket;
+    const next = initial === first ? other : first;
+    tick(4, initial);
+    await settle(1, 0.9);
+    expect(session.getSnapshot().activeMarket).toBe(initial);
+    tick(4, initial);
+    expect(orders().map(order => order.parameters.contract_type)).toEqual(['DIGITEVEN', 'DIGITODD']);
+    await settle(2, -1);
+    expect(session.getSnapshot().activeMarket).toBe(next);
+    session.stop();
+});
+
+test('fast rotation sends on another market without a purchase reply and respects stop', () => {
+    const { tick, orders, session } = start({ fastExecution: true, rotateAfterLosses: 0, multiplier: 1, skipStreak: true });
+    tick(1);
+    tick(3, other);
+    tick(5);
+    expect(orders().map(order => order.parameters.underlying_symbol)).toEqual([first, other, first]);
+    expect(session.getSnapshot().openOrders).toBe(3);
+    session.stop();
+    tick(1, other);
+    expect(orders()).toHaveLength(3);
+});
+
+test('fast rotation reserves every unresolved stake against stop loss', () => {
+    const { tick, orders, session } = start({ fastExecution: true, rotateAfterLosses: 0, multiplier: 1, skipStreak: true, stopLoss: 2 });
+    tick(1);
+    tick(3, other);
+    tick(5);
+    expect(orders()).toHaveLength(2);
+    expect(session.getSnapshot().outstandingStake).toBe(2);
+    session.stop();
+});
+
+test('fast loss rotation respects submission order and ignores previous turn results', async () => {
+    const { tick, orders, session, settle } = start({ fastExecution: true, rotateAfterLosses: 1, streakLength: 1 }, true);
+    tick(1);
+    tick(3);
+    tick(5);
+    expect(orders()).toHaveLength(3);
+    await settle(2, -1);
+    expect(session.getSnapshot().activeMarket).toBe(first);
+    await settle(1, 0.9);
+    expect(session.getSnapshot().activeMarket).toBe(other);
+    tick(1, other);
+    expect(orders()).toHaveLength(3);
+    // The last order on the previous market has no live result yet.
+    tick(2, first);
+    tick(3, other);
+    expect(orders()[3].price).toBe(4.41);
+    expect(orders()[3].parameters.underlying_symbol).toBe(other);
+    await settle(4, -1);
+    expect(session.getSnapshot().activeMarket).toBe(first);
+    await settle(3, -1);
+    expect(session.getSnapshot().activeMarket).toBe(first);
+    session.stop();
+});
+
+test('a rejected fast order does not count as a loss', async () => {
+    const { tick, session } = start({ fastExecution: true, rotateAfterLosses: 1, skipStreak: true });
+    mockSend.mockResolvedValueOnce({ error: { message: 'Rejected' } });
+    tick(1);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(session.getSnapshot().openOrders).toBe(0);
+    expect(session.getSnapshot().activeMarket).toBe(first);
+    session.stop();
+});
+
+test('fast Martingale waits for the correct market digit, compounds losses and resets without buy replies', () => {
+    const { tick, orders, session } = start({ fastExecution: true, rotateAfterLosses: 0, skipStreak: true });
+    tick(1);
+    tick(9, other);
+    expect(orders()).toHaveLength(1);
+    tick(2);
+    tick(7, other);
+    tick(4, other);
+    tick(3);
+    tick(5);
+    tick(1, other);
+    expect(orders().map(order => order.price)).toEqual([1, 2.1, 4.41, 1]);
+    expect(session.getSnapshot().outstandingStake).toBe(8.51);
+    session.stop();
+});
+
+test('fast Martingale permits overlap below the threshold, then applies a late correction once', async () => {
+    const { tick, orders, session, settle } = start({
+        fastExecution: true, rotateAfterLosses: 0, skipStreak: true, after: 2, stake: 0.5,
+    }, true);
+    tick(1);
+    tick(1, other);
+    tick(2);
+    expect(orders().map(order => order.price)).toEqual([0.5, 0.5]);
+    tick(4, other);
+    tick(2);
+    expect(orders()[2].price).toBe(1.05);
+    await settle(2, -0.5);
+    await settle(1, 0.48);
+    tick(2);
+    tick(3, other);
+    expect(orders()[3].price).toBe(1.05);
+    expect(session.getSnapshot().losses).toBe(1);
+    session.stop();
+});
+
+test('fast same-tick contracts share one pre-entry stake and cannot exceed reserved funds', () => {
+    const { tick, orders, session } = start({
+        fastExecution: true, rotateAfterLosses: 0, allContracts: true, streakLength: 1, stopLoss: 2,
+    });
+    tick(7);
+    expect(orders().map(order => order.price)).toEqual([1, 1]);
+    expect(session.getSnapshot().outstandingStake).toBe(2);
+    session.stop();
+});

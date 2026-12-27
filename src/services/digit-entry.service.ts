@@ -3,19 +3,24 @@ import { getDecimalPlaces } from '@/components/shared/utils/currency/currency';
 import { api_base } from '@/external/bot-skeleton/services/api/api-base';
 import { authData$ } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
 import { getRotationOrder, releaseRotationOrder, reserveRotationOrder } from '@/external/bot-skeleton/services/tradeEngine/utils/market-rotation';
+import { compareVolatility, directContract, randomMarketIndex } from './alternating';
 import { acquireAiRun } from './ai-run-lock';
 import { advanceScanner, appendScannerDigit, type ScannerProgress, scannerTickGap } from './consecutive-scanner';
 import { type DigitEntryTrade, removeLegacyDigitHistory, type TradeTick } from './digit-entry-history';
 import { digitEntryRisk, type PendingRisk } from './digit-entry-risk';
 import {
     consecutiveSignalContract, DEFAULT_PARITY_STREAK, DIGIT_ENTRY_CONTRACTS, type DigitContract,
-    digitEntryOrder, digitEntryStake, type DigitEntryStreaks, estimatedLossStreak, isVolatilityIndex,
+    digitEntryOrder, digitEntryStake, type DigitEntryStreaks, estimatedLossStreak, fastEntryStake, isVolatilityIndex,
     matchesDigitContract, MAX_PARITY_STREAK, readLastDigit, recordDigitEntryStreak, remainingStakeBudget,
 } from './digit-entry-rules';
 import { FEED_CONNECT_TIMEOUT, MarketTickStreams } from './market-tick-streams';
 
 export type DigitEntrySettings = {
     consecutive?: boolean;
+    /** Undefined keeps the normal scanner. Zero rotates after every settled entry. */
+    rotateAfterLosses?: number;
+    skipStreak?: boolean;
+    randomMarkets?: boolean;
     streakLength?: number;
     reverseStreak?: boolean;
     fastExecution?: boolean;
@@ -92,6 +97,7 @@ export type DigitEntryState = {
     history: DigitEntryTrade[];
     markets: LiveMarket[];
     activeMarket?: string;
+    rotationLosses?: number;
     outstandingStake?: number;
     openOrders?: number;
     liveProfit?: number;
@@ -142,6 +148,57 @@ export class DigitEntrySession {
     private recheckingSettlement = false;
     private exposure = new Map<OpenOrder["order"], number>();
     private activeMarket?: string;
+    private directIndex = 0;
+    private rotationIndex = 0;
+    private rotationLosses = 0;
+    private rotationProfit: number | undefined;
+    private fastEntries: { keys: Set<string>; profit?: number }[] = [];
+
+    private get fastRotation() {
+        return this.settings.rotateAfterLosses !== undefined && this.settings.fastExecution === true;
+    }
+
+    private advanceMarket() {
+        this.rotationIndex = this.settings.randomMarkets
+            ? randomMarketIndex(this.settings.symbols.length, this.rotationIndex)
+            : (this.rotationIndex + 1) % this.settings.symbols.length;
+        // Old orders still settle against exposure and P/L, but cannot block the new market's loss counter.
+        this.fastEntries = [];
+        this.rotationLosses = 0;
+        this.continueRuns.clear();
+        this.activeMarket = undefined;
+    }
+
+    private recordFastResult(key: string, profit?: number) {
+        const entry = this.fastEntries.find(item => item.keys.has(key));
+        if (!entry) return;
+        entry.keys.delete(key);
+        if (profit !== undefined) entry.profit = (entry.profit ?? 0) + profit;
+        // Settle same-tick contracts together, in submission order. Earlier turns cannot rotate a new market.
+        while (this.fastEntries.length && !this.fastEntries[0].keys.size) {
+            const completed = this.fastEntries.shift();
+            if (completed.profit === undefined) continue;
+            this.rotationLosses = Number(completed.profit.toFixed(this.precision)) < 0 ? this.rotationLosses + 1 : 0;
+            if (this.rotationLosses >= this.settings.rotateAfterLosses) this.advanceMarket();
+        }
+    }
+
+    private get rotationMarket() {
+        return this.settings.rotateAfterLosses === undefined ? undefined : this.settings.symbols[this.rotationIndex];
+    }
+
+    private finishRotationEntry(profit?: number) {
+        const threshold = this.settings.rotateAfterLosses;
+        if (threshold === undefined) return;
+        // Parity and range contracts from the same tick form one entry, even if replies arrive out of order.
+        if (profit !== undefined) this.rotationProfit = (this.rotationProfit ?? 0) + profit;
+        if (this.exposure.size || this.rotationProfit === undefined) return;
+        const net = Number(this.rotationProfit.toFixed(this.precision));
+        this.rotationProfit = undefined;
+        this.directIndex++;
+        this.rotationLosses = net < 0 ? this.rotationLosses + 1 : 0;
+        if (this.rotationLosses >= threshold) this.advanceMarket();
+    }
     private release?: () => void;
     private pendingOrders = 0;
     private get orderPending() { return this.pendingOrders > 0; }
@@ -166,6 +223,7 @@ export class DigitEntrySession {
     getSnapshot = () => this.state;
 
     private watchStatus() {
+        if (this.settings.skipStreak) return 'Continuous trading · No digit filter.';
         const signal = consecutiveSignalContract(this.settings.contract, this.settings.reverseStreak);
         const group = this.settings.allContracts ? 'Even, Odd, Over 4, or Under 5' : this.settings.bothBarriers ? 'Over 4 or Under 5' :
             this.settings.bothParities ? 'even or odd' : DIGIT_ENTRY_CONTRACTS[signal].toLowerCase();
@@ -182,6 +240,15 @@ export class DigitEntrySession {
         if (this.release) {
             if (!this.accepting) throw new Error('Previous trades are still being reconciled. Start is available after they resolve.');
             return;
+        }
+        if ((settings.skipStreak || settings.randomMarkets) && settings.rotateAfterLosses === undefined)
+            throw new Error('Continuous entries and random rotation require Alternating.');
+        if (settings.rotateAfterLosses !== undefined) {
+            const unique = new Set(settings.symbols);
+            if (unique.size < 2 || unique.size !== settings.symbols.length)
+                throw new Error('Select at least two different markets for Alternating.');
+            if (!settings.consecutive || !Number.isSafeInteger(settings.rotateAfterLosses) || settings.rotateAfterLosses < 0)
+                throw new Error('Choose a valid market rotation rule.');
         }
         if (!settings.symbols.length) throw new Error('Select at least one Volatility market.');
         if (!Object.prototype.hasOwnProperty.call(DIGIT_ENTRY_CONTRACTS, settings.contract) ||
@@ -206,13 +273,17 @@ export class DigitEntrySession {
         if (Number(settings.stake.toFixed(precision)) !== settings.stake) {
             throw new Error(`The stake supports up to ${precision} decimal places in ${currency}.`);
         }
+        const symbols = [...settings.symbols];
+        if (settings.rotateAfterLosses !== undefined) symbols.sort(compareVolatility);
+        const firstIndex = settings.randomMarkets ? randomMarketIndex(symbols.length) : 0;
         const release = acquireAiRun();
         if (!release) throw new Error('Another automated trading session is running.');
         this.release = release;
         this.account = account;
         this.currency = currency;
         this.precision = precision;
-        this.settings = { ...settings, fastExecution: settings.fastExecution !== false, symbols: [...settings.symbols] };
+        this.settings = { ...settings, fastExecution: settings.rotateAfterLosses === undefined
+            ? settings.fastExecution !== false : settings.fastExecution === true, symbols };
         this.api = api_base.api as unknown as TradingApi;
         this.accepting = true;
         this.stopReason = '';
@@ -220,6 +291,11 @@ export class DigitEntrySession {
         this.recoveries.clear();
         this.retrySettlementAt = 0;
         this.exposure.clear();
+        this.directIndex = 0;
+        this.rotationIndex = firstIndex;
+        this.fastEntries = [];
+        this.rotationLosses = 0;
+        this.rotationProfit = undefined;
         this.continueRuns.clear();
         this.activeMarket = undefined;
         this.stakeOutcomes.clear();
@@ -353,7 +429,9 @@ export class DigitEntrySession {
             for (const stake of this.exposure.values()) outstanding += stake;
             this.state.outstandingStake = Number(outstanding.toFixed(this.precision));
             this.state.openOrders = this.exposure.size;
-            this.state.activeMarket = this.activeMarket;
+            this.state.activeMarket = this.rotationMarket ?? this.activeMarket;
+            this.state.rotationLosses = this.rotationLosses;
+            if (this.fastRotation) this.state.losses = this.settledStakeLosses;
             Object.assign(this.state, digitEntryRisk(this.state.profit, this.stakeOutcomes.values(), this.exposure.values(), this.precision));
             this.state.markets = change.markets ?? Array.from(this.markets.values(), market => ({ ...market }));
         }
@@ -506,7 +584,10 @@ export class DigitEntrySession {
         // Apply the live limit before this same tick can trigger another purchase.
         this.checkRiskLimits();
         const contracts: DigitContract[] = [];
-        if (this.settings.consecutive) {
+        if (this.settings.skipStreak) {
+            market.digits = appendScannerDigit(market.digits ?? [], digit);
+            contracts.push(directContract(this.settings, this.directIndex));
+        } else if (this.settings.consecutive) {
             const next = advanceScanner(digit, previousDigit, market.progress, this.settings);
             market.digits = appendScannerDigit(market.digits ?? [], digit);
             market.progress = next.progress;
@@ -521,6 +602,9 @@ export class DigitEntrySession {
         } else if (digit === this.settings.entry) {
             contracts.push(this.settings.contract);
         }
+        // Keep every scanner warm, but never replay a signal that arrived before the market's turn.
+        if (this.rotationMarket && (market.symbol !== this.rotationMarket || (!this.fastRotation && this.exposure.size))) contracts.length = 0;
+        const entryKeys = this.fastRotation && contracts.length ? new Set<string>() : undefined;
         for (const contract of contracts) {
             if (!this.accepting) break;
             // Count every match, but send before publishing UI updates and never replay an older signal.
@@ -531,7 +615,14 @@ export class DigitEntrySession {
             else if (this.orderPending && !this.fastExecutionEnabled) this.recordBlocked('activeOrder');
             else if (!this.sameAccount()) this.recordBlocked('connection');
             else if (Date.now() < this.resumeAt) this.recordBlocked('cooldown');
-            else void this.enter(market, tick, precision, previousDigit, contract);
+            else void this.enter(market, tick, precision, previousDigit, contract, entryKeys);
+        }
+        // enter registers each successfully dispatched order before its first await.
+        if (entryKeys?.size) {
+            this.directIndex++;
+            if (this.settings.rotateAfterLosses === 0) this.advanceMarket();
+            else this.fastEntries.push({ keys: entryKeys });
+            this.update({});
         }
         for (const previousKey of previousKeys) this.recordTrade(previousKey, { nextTick: tick });
     }
@@ -545,7 +636,7 @@ export class DigitEntrySession {
         if (!this.exposure.size && !this.continueRuns.size) this.activeMarket = undefined;
     }
 
-    private async enter(market: LiveMarket, trigger: TradeTick, precision: number, previousDigit: number | undefined, contract: DigitContract) {
+    private async enter(market: LiveMarket, trigger: TradeTick, precision: number, previousDigit: number | undefined, contract: DigitContract, entryKeys?: Set<string>) {
         // A missing result cannot safely be interpreted as a win or loss for martingale sizing.
         // Continuous live ticks resolve this before the next signal, without awaiting a buy reply.
         if (!this.settings.consecutive && Array.from(this.stakeOutcomes.values()).some(outcome =>
@@ -554,8 +645,18 @@ export class DigitEntrySession {
             this.update({ status: 'Waiting for a missing trade result before calculating the next stake.' });
             return;
         }
-        const losses = estimatedLossStreak(this.settledStakeLosses, Array.from(this.stakeOutcomes.values(), outcome => outcome.won));
-        const requestedStake = digitEntryStake(this.settings.stake, this.settings.multiplier, losses, this.settings.after, this.precision);
+        const { stake: base, multiplier, after } = this.settings;
+        // Contracts triggered together use the same pre-entry progression.
+        const requestedStake = this.fastRotation
+            ? fastEntryStake(base, multiplier, after, this.precision, this.settledStakeLosses,
+                  Array.from(this.stakeOutcomes).filter(([key]) => !entryKeys?.has(key)).map(([, outcome]) => outcome))
+            : digitEntryStake(base, multiplier, estimatedLossStreak(this.settledStakeLosses,
+                  Array.from(this.stakeOutcomes.values(), outcome => outcome.won)), after, this.precision);
+        if (requestedStake === undefined) {
+            this.recordBlocked('unconfirmedOrder');
+            this.update({ status: 'Waiting for the previous market’s next digit or settlement to size the stake.' });
+            return;
+        }
         if (!Number.isFinite(requestedStake) || requestedStake <= 0) {
             this.recordBlocked('riskLimit');
             return this.stop('The calculated stake exceeds the supported currency limits.');
@@ -595,6 +696,7 @@ export class DigitEntrySession {
         try {
             const purchase = this.api.send(digitEntryOrder(contract, market.symbol, stake, this.currency));
             sent = true;
+            entryKeys?.add(key);
             void purchase.then(response => {
                 if (!this.recoveries.has(order)) return;
                 if (response.buy?.contract_id) {
@@ -612,7 +714,7 @@ export class DigitEntrySession {
             const pending = this.pendingTickChecks.get(market.symbol) ?? [];
             pending.push(key);
             this.pendingTickChecks.set(market.symbol, pending);
-            if (this.settings.consecutive && !this.settings.reverseStreak && !this.continueRuns.has(contract)) {
+            if (this.settings.consecutive && !this.settings.skipStreak && !this.settings.reverseStreak && !this.continueRuns.has(contract)) {
                 this.continueRuns.set(contract, key);
             }
             this.stakeOutcomes.set(key, { contract, stake, run: this.continueRuns.get(contract) });
@@ -685,7 +787,7 @@ export class DigitEntrySession {
                 market.progress = { ...market.progress, [secondary ? 'secondary' : 'primary']: 0 };
             }
         }
-        if (this.settings.consecutive && this.settings.reverseStreak && settled.profit > 0) {
+        if (this.settings.consecutive && !this.settings.skipStreak && this.settings.reverseStreak && settled.profit > 0) {
             const market = this.markets.get(trade.symbol);
             if (market) market.progress = { primary: 0, secondary: 0 };
         }
@@ -727,6 +829,8 @@ export class DigitEntrySession {
         releaseRotationOrder(this.account, order);
         this.recoveries.delete(order);
         this.exposure.delete(order);
+        if (this.fastRotation) this.recordFastResult(key, profit);
+        else this.finishRotationEntry(profit);
         this.releaseIdleMarket();
     }
 
@@ -853,6 +957,7 @@ export class DigitEntrySession {
 const listeners = new Set<() => void>();
 removeLegacyDigitHistory();
 export const digitEntrySession = new DigitEntrySession(() => listeners.forEach(listener => listener()));
+export const alternatingSession = new DigitEntrySession(() => listeners.forEach(listener => listener()));
 export const consecutiveSession = new DigitEntrySession(() => listeners.forEach(listener => listener()));
 
 export function subscribeToDigitEntry(listener: () => void) {

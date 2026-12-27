@@ -3,10 +3,12 @@ import { observer } from 'mobx-react-lite';
 import { useApiBase } from '@/hooks/useApiBase';
 import { useStore } from '@/hooks/useStore';
 import {
-    consecutiveSession as session,
+    alternatingSession,
+    consecutiveSession,
     initialDigitEntryState,
     subscribeToDigitEntry,
 } from '@/services/digit-entry.service';
+import { compareVolatility } from '@/services/alternating';
 import { DEFAULT_PARITY_STREAK } from '@/services/digit-entry-rules';
 import { localize } from '@deriv-com/translations';
 import TradeHistory from '../digit-entry/trade-history';
@@ -22,19 +24,22 @@ import './consecutive.scss';
 import './_controls.scss';
 import './_responsive.scss';
 
-const Consecutive = observer(() => {
+const Consecutive = observer(({ alternating = false }: { alternating?: boolean }) => {
+    const session = alternating ? alternatingSession : consecutiveSession;
     const { run_panel } = useStore();
     const { authData, isAuthorized } = useApiBase();
     const { markets, marketError, retryMarkets } = useVolatilityMarkets();
     const state = useSyncExternalStore(subscribeToDigitEntry, session.getSnapshot);
     const { running, stopping, settings } = state;
-    const [strategy, setStrategy] = useState(() =>
-        strategyFor(
+    const [strategy, setStrategy] = useState<ReturnType<typeof strategyFor>>(() => ({
+        ...strategyFor(
             choiceFor(settings),
             settings?.streakLength ?? DEFAULT_PARITY_STREAK,
             Boolean(settings?.reverseStreak)
-        )
-    );
+        ),
+        skipStreak: settings?.skipStreak,
+        randomMarkets: settings?.randomMarkets,
+    }));
     const [selected, setSelected] = useState<readonly string[] | null>(settings?.symbols ?? null);
     const [history, setHistory] = useState(false);
     const [editing, setEditing] = useState(false);
@@ -44,12 +49,15 @@ const Consecutive = observer(() => {
     const current = authorized && state.account === account ? state : initialDigitEntryState;
     const builder = run_panel.is_running || run_panel.has_open_contract;
     const selectedMarkets = useMemo(() => {
-        if (!running) return markets.filter(({ symbol }) => !selected || selected.includes(symbol));
+        if (!running) {
+            const list = markets.filter(({ symbol }) => !selected || selected.includes(symbol));
+            return alternating ? list.sort((a, b) => compareVolatility(a.symbol, b.symbol)) : list;
+        }
         // A running session must remain visible if the separate market list request fails.
         return settings.symbols.map(
             symbol => markets.find(market => market.symbol === symbol) ?? { symbol, name: symbol }
         );
-    }, [markets, running, selected, settings]);
+    }, [alternating, markets, running, selected, settings]);
     const symbols = useMemo(() => selectedMarkets.map(market => market.symbol), [selectedMarkets]);
     const showStatus = running || current.account;
     const busy = running && (!authorized || account !== state.account);
@@ -64,6 +72,10 @@ const Consecutive = observer(() => {
                 {
                     ...strategy,
                     consecutive: true,
+                    ...(alternating && {
+                        fastExecution: data.get('execution') === 'fast',
+                        rotateAfterLosses: Number(data.get('rotation') === 'custom' ? data.get('rotationCount') : data.get('rotation')),
+                    }),
                     symbols,
                     entry: 0,
                     stake: Number(data.get('stake')),
@@ -101,7 +113,7 @@ const Consecutive = observer(() => {
                     <span className='cs-brand'>
                         <Icon name='scanner' size={25} />
                     </span>
-                    <h1 id='cs-title'>{localize('Consecutive')}</h1>
+                    <h1 id='cs-title'>{alternating ? localize('Alternating') : localize('Consecutive')}</h1>
                     <span className='cs-bot-state' data-running={running && !stopping && !busy}>
                         <i />
                         {stopping
@@ -158,7 +170,22 @@ const Consecutive = observer(() => {
                 </p>
             )}
             {builder && !running && (
-                <p className='cs-alert'>{localize('Stop Bot Builder before starting Consecutive.')}</p>
+                <p className='cs-alert'>{localize('Stop Bot Builder before starting this bot.')}</p>
+            )}
+            {alternating && (
+                <p className='cs-status' role='status'>
+                    {symbols.length < 2 ? localize('Select at least two markets to rotate.')
+                        : running ? <>
+                            <strong>{selectedMarkets.find(m => m.symbol === state.activeMarket)?.name}</strong>
+                            {settings.randomMarkets ? localize(' · Next market drawn at switch')
+                                : ' → ' + selectedMarkets[(symbols.indexOf(state.activeMarket) + 1) % symbols.length]?.name}
+                            {Boolean(settings.rotateAfterLosses) && <> · {state.rotationLosses}/{settings.rotateAfterLosses} losses</>}
+                            {Boolean(state.openOrders) && (settings.fastExecution
+                                ? localize(' · Fast execution · Orders pending') : localize(' · Waiting for settlement'))}
+                        </> : strategy.randomMarkets
+                            ? localize('Random start. Each switch draws a different selected market.')
+                            : localize('Markets rotate from lowest to highest volatility, then repeat.')}
+                </p>
             )}
             {showStatus && (
                 <p className='cs-status' role='status'>
@@ -169,7 +196,7 @@ const Consecutive = observer(() => {
             <div className='cs-workspace'>
                 <div className='cs-panel cs-main'>
                     <header className='cs-panel-title cs-toolbar'>
-                        <nav aria-label={localize('Consecutive views')}>
+                        <nav aria-label={alternating ? localize('Alternating views') : localize('Consecutive views')}>
                             <button type='button' onClick={() => setHistory(false)} aria-pressed={!history}>
                                 <Icon name='activity' />
                                 {localize('Live scanner')}
@@ -209,6 +236,7 @@ const Consecutive = observer(() => {
                     )}
                 </div>
                 <Settings
+                    alternating={alternating}
                     strategy={strategy}
                     onStrategy={setStrategy}
                     settings={settings}

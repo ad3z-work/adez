@@ -356,3 +356,17 @@ For strategies that buy from a proposal, the bot can request fresh quotes while
 the current demo purchase is awaiting confirmation. This applies when market
 rotation and automatic error recovery are off. The next buy still waits for
 Deriv to confirm settlement of the current contract.
+
+## Alternating markets
+
+Open **Alternating** beside Consecutive and select at least two volatility indices. The scanner follows every selected market in parallel. Only the current market can submit a fresh signal. Rotation starts at the top of the scanner and wraps after the last row.
+
+Choose every trade, one loss, or a consecutive loss count. A win or break-even clears the rotation loss count. Contracts triggered together on one tick count as one entry using combined settled profit. Rejected orders do not count. Waiting for settlement can skip signals. Martingale and session limits carry across markets. Try the strategy on Demo first.
+
+**Consecutive digits** defaults to On. Off buys on the first eligible live tick and again after each settlement without using digit values for entry. Combined contract choices cycle one contract per entry in the order listed. Risk limits and order throttling still apply.
+
+**Market order** defaults to ascending volatility (standard before 1s at the same level). Random draws a starting market and draws again only when a switch is due, excluding the current market. With two selected markets the next choice is fixed. Random selection does not predict Deriv outcomes.
+
+**Fast execution** is off by default in Alternating. On allows overlapping purchases on eligible ticks. Every-trade rotation advances on dispatch, even if rejected later. Loss-based rotation continues on the same market until confirmed results in entry order trigger a switch. Late results from earlier turns still affect account profit and sizing. Provisional digit outcomes may differ from the actual settlement. Unresolved stakes consume risk budget and Stop prevents new orders without cancelling submitted ones.
+
+Fast Martingale uses the next live digit from each order's own market as a provisional result. If a missing digit could change the rounded stake, the bot skips that signal until sizing is known and requires a fresh eligible tick. Fixed stakes and stakes below the increase threshold may overlap. Same-tick contracts share the pre-entry stake, then each contract contributes to the progression in submission order. Confirmed results replace estimates for future orders only.

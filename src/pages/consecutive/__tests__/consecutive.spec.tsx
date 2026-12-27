@@ -1,6 +1,6 @@
 import { useApiBase } from '@/hooks/useApiBase';
 import { watchConsecutivePreview } from '@/services/consecutive-preview';
-import { consecutiveSession, type DigitEntryState, initialDigitEntryState } from '@/services/digit-entry.service';
+import { alternatingSession, consecutiveSession, type DigitEntryState, initialDigitEntryState } from '@/services/digit-entry.service';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import Consecutive from '../consecutive';
 
@@ -21,6 +21,7 @@ jest.mock('@/services/digit-entry.service', () => {
     return {
         ...actual,
         subscribeToDigitEntry: () => () => undefined,
+        alternatingSession: { start: jest.fn(), getSnapshot: () => actual.initialDigitEntryState },
         consecutiveSession: { start: jest.fn(), stop: jest.fn(), getSnapshot: jest.fn(), clearHistory: jest.fn() },
     };
 });
@@ -187,4 +188,30 @@ test('a clean idle session enables Start without waiting for a feed response', (
     expect(screen.getByRole('button', { name: 'Start bot' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Start bot' }));
     expect(consecutiveSession.start).toHaveBeenCalledTimes(1);
+});
+
+test('Alternating passes a separate rotation threshold and retains martingale settings', () => {
+    render(<Consecutive alternating />);
+    fireEvent.change(screen.getByLabelText('Switch market'), { target: { value: 'custom' } });
+    fireEvent.change(screen.getByLabelText('Losses before switching'), { target: { value: '4' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start bot' }));
+    expect(alternatingSession.start).toHaveBeenCalledWith(
+        expect.objectContaining({ symbols: ['R_10', '1HZ50V'], rotateAfterLosses: 4, after: 1, multiplier: 2.1 }),
+        account.loginid,
+        account.currency
+    );
+    expect(consecutiveSession.start).not.toHaveBeenCalled();
+});
+
+test('the filter and random order survive contract changes and submit independently', () => {
+    render(<Consecutive alternating />);
+    fireEvent.change(screen.getByLabelText('Consecutive digits'), { target: { value: 'off' } });
+    fireEvent.change(screen.getByLabelText('Market order'), { target: { value: 'random' } });
+    fireEvent.change(screen.getByLabelText('Contract'), { target: { value: 'DIGITODD' } });
+    expect(screen.queryByLabelText('Streak length')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Start bot' }));
+    expect(alternatingSession.start).toHaveBeenCalledWith(
+        expect.objectContaining({ randomMarkets: true, skipStreak: true, contract: 'DIGITODD' }),
+        account.loginid, account.currency
+    );
 });

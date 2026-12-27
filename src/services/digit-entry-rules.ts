@@ -85,6 +85,30 @@ export function digitEntryStake(base: number, multiplier: number, losses: number
     return Math.round(units + tolerance) / scale;
 }
 
+// A pending contract may reset or extend the loss streak. Submit only when both
+// possibilities produce the same currency-rounded stake.
+export function fastEntryStake(
+    base: number, multiplier: number, after: number, precision: number, confirmed: number,
+    pending: Iterable<{ won?: boolean; settled?: boolean }>
+): number | undefined {
+    if (multiplier === 1) return digitEntryStake(base, multiplier, 0, after, precision);
+    let low = confirmed;
+    let high = confirmed;
+    for (const result of pending) {
+        if (result.won === true) {
+            low = high = 0;
+        } else if (result.won === false) {
+            low++;
+            high++;
+        } else if (!result.settled) {
+            low = 0;
+            high++;
+        }
+    }
+    const stake = digitEntryStake(base, multiplier, low, after, precision);
+    return low === high || stake === digitEntryStake(base, multiplier, high, after, precision) ? stake : undefined;
+}
+
 export function remainingStakeBudget(stopLoss: number, profit: number, outstanding: Iterable<number>, precision: number): number {
     const scale = 10 ** precision;
     const budget = Math.floor(stopLoss * scale + 1e-8) + Math.floor(profit * scale + 1e-8);

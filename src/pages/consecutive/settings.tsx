@@ -1,4 +1,4 @@
-import { type FormEvent, memo } from 'react';
+import { type FormEvent, memo, useState } from 'react';
 import type { ScannerSettings } from '@/services/consecutive-scanner';
 import type { DigitEntrySettings } from '@/services/digit-entry.service';
 import { consecutiveSignalContract, DIGIT_ENTRY_CONTRACTS, MAX_PARITY_STREAK } from '@/services/digit-entry-rules';
@@ -46,6 +46,7 @@ function rule(settings: ScannerSettings) {
 }
 
 type Props = {
+    alternating?: boolean;
     strategy: ScannerSettings;
     onStrategy: (strategy: ScannerSettings) => void;
     settings?: DigitEntrySettings;
@@ -58,6 +59,7 @@ type Props = {
 };
 
 export default memo(function Settings({
+    alternating,
     strategy,
     onStrategy,
     settings,
@@ -68,6 +70,9 @@ export default memo(function Settings({
     onSubmit,
     onInvalid,
 }: Props) {
+    const threshold = settings?.rotateAfterLosses ?? 0;
+    const [rotation, setRotation] = useState(threshold > 1 ? 'custom' : String(threshold));
+    const [fast, setFast] = useState(settings?.fastExecution === true);
     const choice = choiceFor(strategy);
     return (
         <form
@@ -94,6 +99,51 @@ export default memo(function Settings({
             </header>
             <fieldset disabled={running} className='cs-form-body'>
                 <div className='cs-strategy'>
+                    {alternating && (
+                        <>
+                            <label>
+                                {localize('Fast execution')}
+                                <select name='execution' value={fast ? 'fast' : 'standard'}
+                                    onChange={e => setFast(e.target.value === 'fast')}>
+                                    <option value='standard'>{localize('Off')}</option>
+                                    <option value='fast'>{localize('On')}</option>
+                                </select>
+                            </label>
+                            {fast && (
+                                <p className='cs-help'>
+                                    {localize('Orders can overlap. Pending stakes count toward stop loss. Live digits can differ from settlement, so the next stake may change.')}
+                                </p>
+                            )}
+                            <label>
+                                {localize('Market order')}
+                                <select name='marketOrder' aria-label={localize('Market order')} value={strategy.randomMarkets ? 'random' : 'ascending'}
+                                    onChange={e => onStrategy({ ...strategy, randomMarkets: e.target.value === 'random' })}>
+                                    <option value='ascending'>{localize('Ascending volatility')}</option>
+                                    <option value='random'>{localize('Random')}</option>
+                                </select>
+                            </label>
+                            <label>
+                                {localize('Switch market')}
+                                <select name='rotation' value={rotation} onChange={e => setRotation(e.target.value)}>
+                                    <option value='0'>{localize('After every trade')}</option>
+                                    <option value='1'>{localize('After a loss')}</option>
+                                    <option value='custom'>{localize('After consecutive losses')}</option>
+                                </select>
+                            </label>
+                            {rotation === 'custom' && (
+                                <label>
+                                    {localize('Losses before switching')}
+                                    <input name='rotationCount' type='number' inputMode='numeric' min='2' step='1'
+                                        defaultValue={Math.max(2, threshold)} required />
+                                </label>
+                            )}
+                            <p className='cs-help'>
+                                {fast && rotation === '0'
+                                    ? localize('Switch after sending each entry, even if Deriv later rejects it.')
+                                    : localize('Rotation uses settled results. Contracts opened on the same tick count as one trade using their combined profit.')}
+                            </p>
+                        </>
+                    )}
                     <label>
                         {localize('Contract')}
                         <select
@@ -101,11 +151,11 @@ export default memo(function Settings({
                             name='contract'
                             onChange={event =>
                                 onStrategy(
-                                    strategyFor(
+                                    { ...strategy, ...strategyFor(
                                         event.target.value as Choice,
                                         strategy.streakLength,
                                         strategy.reverseStreak
-                                    )
+                                    ) }
                                 )
                             }
                         >
@@ -116,8 +166,25 @@ export default memo(function Settings({
                             ))}
                         </select>
                     </label>
+                    {alternating && (
+                        <label>
+                            {localize('Consecutive digits')}
+                            <select name='streakFilter' aria-label={localize('Consecutive digits')} value={strategy.skipStreak ? 'off' : 'on'}
+                                onChange={e => onStrategy({ ...strategy, skipStreak: e.target.value === 'off' })}>
+                                <option value='on'>{localize('On')}</option>
+                                <option value='off'>{localize('Off')}</option>
+                            </select>
+                        </label>
+                    )}
+                    {strategy.skipStreak ? (
+                        <p className='cs-rule'>
+                            <Icon name='info' size={16} />
+                            {fast ? localize('Buy on each eligible tick without waiting for settlement. Multiple contract types cycle in order.')
+                                : localize('Buy on each fresh tick after settlement, regardless of digit. Multiple contract types cycle one at a time in the listed order.')}
+                        </p>
+                    ) : <>
                     <label>
-                        {localize('Consecutive digits')}
+                        {alternating ? localize('Streak length') : localize('Consecutive digits')}
                         <select
                             name='streakLength'
                             value={strategy.streakLength}
@@ -151,6 +218,7 @@ export default memo(function Settings({
                         <Icon name='info' size={16} />
                         {rule(strategy)}
                     </p>
+                    </>}
                 </div>
                 <div className='cs-risk'>
                     <h3>

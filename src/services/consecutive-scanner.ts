@@ -11,7 +11,7 @@ import {
 
 export type ScannerSettings = Pick<
     DigitEntrySettings,
-    'contract' | 'streakLength' | 'reverseStreak' | 'bothParities' | 'bothBarriers' | 'allContracts'
+    'skipStreak' | 'randomMarkets' | 'contract' | 'streakLength' | 'reverseStreak' | 'bothParities' | 'bothBarriers' | 'allContracts'
 >;
 export type ScannerProgress = { primary: number; secondary: number };
 export type ScannerSignal = { signal: DigitContract; contract: DigitContract; count: number };
