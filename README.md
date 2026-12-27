@@ -377,12 +377,24 @@ Direct visits to Consecutive and Alternating defer Blockly initialization until 
 
 ## Forex Robot
 
-Open #forex next to Bot Builder. This analysis-only page uses the configured Deriv public WebSocket for gold and major currency pairs. No extra keys are needed. It requests up to 150 candles, refreshes open markets every 15 seconds and pauses background requests when hidden. Closed, delayed or disconnected markets do not display actionable levels.
+Open #forex next to Bot Builder. This page uses the configured Deriv public WebSocket for gold and major currency pairs. No extra keys are needed. It requests up to 150 candles, refreshes open markets every 15 seconds and pauses background requests when hidden. Closed, delayed or disconnected markets do not display actionable levels.
 
-Completed candles drive EMA 20/50 trend, simple 14-period RSI and mean true range. Conditional breakout levels use 20-bar extremes, a 1.5 ATR stop and 2:1 target before costs. These rules have no validated win rate and do not execute trades.
+Completed candles drive EMA 20/50 trend, simple 14-period RSI and mean true range. Conditional breakout levels use 20-bar extremes, a 1.5 ATR stop and 2:1 target before costs. These rules have no validated win rate.
 
 Forex Robot automatically compares 1m, 5m, 15m, 30m, 1h, 4h and daily data. The 5m setup requires five agreeing EMA trends, no opposing 1h/4h/daily trend, matching price structure, two separate breakout-zone tests, and confirming tick activity. Tick volume counts Deriv price updates, not transactions. Pressure and zones infer potential interest from price movement and do not identify market participants. Historical activity is timestamped when closed. No forecast accuracy has been established.
 
 The Forex Robot chart uses [TradingView Lightweight Charts™](https://www.tradingview.com/) (Copyright © 2025 TradingView, Inc., Apache 2.0) with Deriv candles. Interval buttons change only the view. The robot still checks all seven periods. EMA lines include the forming candle, while analysis uses completed candles. S/R toggles support and resistance. Expand opens a larger chart and Escape restores it.
 
 The Forex Robot overview automatically scans all 11 supported instruments across seven timeframes through one public socket. Up to six data requests run concurrently. Selecting an instrument changes the chart without restarting the watchlist. Closed markets show historical readings only. Hidden tabs suspend scanning and reconnect on return.
+
+### Optional Forex Robot execution
+
+Automatic trading starts off. Connect a Deriv account with trading permission and select Start trading on the Forex Robot page. Real-money sessions require confirmation. While visible, the page watches all eleven instruments for live quotes crossing qualified five-minute breakout levels. It requests a 100× MULTUP or MULTDOWN proposal only where supported. Broker-side stop loss and take profit are amounts in the account currency, not the indicative price levels. The session cap limits the number of orders, not profit or loss. Multiple contracts may overlap. Entry slippage and losses up to the stake are possible.
+
+Each instrument can submit once per signal candle in this browser. Use one trading tab and device. Stop, navigation, hiding the page or a disconnect stops new purchases, not orders already sent. Review contract IDs and open positions in Deriv. An uncertain purchase stops new submissions and must be checked there before restarting. No automatic retry of a submitted buy.
+
+### Forex Robot history and profit limits
+
+Select a pair and run Backtest on 24, 72, 144 or 288 completed five-minute candles. The replay checks seven timeframes and historical quote pressure at the first breakout per candle. Signals can overlap. Results use ideal trigger fills, +2R targets and -1R stops. Later bars touching both levels count as losses. Open signals are excluded from net R and win rate. This simulation excludes broker costs, multiplier execution and account limits.
+
+Daily, weekly and monthly targets use account currency. Blank or zero disables a target. Starting saves the targets in this browser per account and currency. Only Forex Robot purchases recorded here are tracked. Clearing site data removes that history. Settled net profit is checked every five seconds while connected. Periods reset at midnight UTC, Monday UTC and the first of each month UTC. Any reached target stops new submissions. Pending orders and open contracts can change final profit. Restart manually after a stop. No extra environment variables are required.

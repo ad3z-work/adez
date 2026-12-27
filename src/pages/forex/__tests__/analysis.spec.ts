@@ -71,3 +71,19 @@ test('a setup needs all seven frames, independent zone tests and matching quote 
     delete frames[86400];
     expect(review(frames, quotes, 0.01, end + 1).reason).toMatch(/seven/);
 });
+
+jest.mock('@/components/shared/utils/config/config', () => ({}));
+
+test('replay uses only post-entry quotes for exits and resolves ambiguous bars stop first', async () => {
+    const { simulate, resolveTrade } = await import('../backtest');
+    const frames = sampleFrames();
+    const plan = review(frames, quotes, 0.01, end).base.result!.plan!;
+    frames[300][80].high = plan.target;
+    const replay = await simulate(frames, 0.01, 1, end + 300, async () => ({
+        times: [...quotes.times, end + 1, end + 2],
+        prices: [...quotes.prices, plan.entry, plan.target],
+    }), jest.fn());
+    expect(replay.trades).toEqual([{ time: end + 1, entry: plan.entry, side: 'Long', outcome: 'Win' }]);
+    expect(resolveTrade(plan, [], [{ ...frames[300][80], low: plan.stop }])).toBe('Loss');
+    expect(resolveTrade(plan, [], [])).toBe('Open');
+});

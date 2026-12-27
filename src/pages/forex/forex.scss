@@ -125,3 +125,12 @@
     button:hover, button[aria-pressed='true'] { color: white; background: #126757; }
     tr[data-selected='true'] td { background: rgba(38, 166, 154, .1); }
 }
+
+.fx .fx-orders {
+    margin-bottom: 1.6rem;
+    fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); border: 0; gap: 1rem; margin: 1.2rem 0; padding: 0; }
+    input { width: 100%; min-width: 0; box-sizing: border-box; min-height: 4.4rem; padding: .8rem; background: var(--general-main-1); color: inherit; border: 1px solid var(--border-normal); border-radius: .6rem; }
+    .fx-stop { background: #ae2737; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    [role='status'] { font-weight: 600; }
+}

@@ -114,13 +114,14 @@ export function review(frames: Frames, history: Quotes | undefined, pip: number,
     const plan = base.result?.plan;
     const side = plan?.side === 'Long' ? 1 : -1;
     const aligned = rows.filter(row => row.bias === side).length;
-    const reason = !open ? 'Market closed.' : rows.some(row => !row.current) ? 'Waiting for current, consecutive candles on all seven timeframes.'
+    const filter = !open ? 'Market closed.' : rows.some(row => !row.current) ? 'Waiting for current, consecutive candles on all seven timeframes.'
         : !plan ? 'The five-minute trend and RSI do not confirm a breakout.'
         : aligned < 5 || rows.slice(4).some(row => row.bias === -side) ? 'Timeframes disagree or a higher timeframe opposes the setup.'
         : base.structure !== side ? 'The latest highs and lows do not confirm the direction.'
         : (side === 1 ? base.supply : base.demand) < 2 ? 'Waiting for a second distinct test of the breakout zone.'
-        : !flow ? 'Waiting for a complete tick-volume comparison.'
-        : flow.ratio < 1 || (flow.up - flow.down) * side <= 0 ? 'Quote activity or price pressure does not confirm the direction.'
         : '';
-    return { rows, flow, flowEnd, reason, base };
+    const reason = filter || (!flow ? 'Waiting for a complete tick-volume comparison.'
+        : flow.ratio < 1 || (flow.up - flow.down) * side <= 0 ? 'Quote activity or price pressure does not confirm the direction.'
+        : '');
+    return { rows, flow, flowEnd, reason, base, eligible: !filter };
 }

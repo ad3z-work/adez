@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import Chart from './chart';
+import Trader from './trader';
+import Replay from './replay';
 import { periods } from './analysis';
 import { describeMarket, pairs, useMarkets } from './use-market';
 import './forex.scss';
@@ -63,6 +65,8 @@ export default function Forex() {
             </div>
             <small>Choose an instrument to inspect its chart. Closed markets show historical readings.</small>
         </article>
+        <Trader markets={markets} />
+        {snapshot && <Replay key={pair} code={pair} pip={snapshot.pip} />}
         {error && <p role='alert'>{error} Retrying automatically.</p>}
         {!snapshot && !error && <p role='status'>Loading {label(pair)} candles…</p>}
         {snapshot && last && <>
@@ -70,7 +74,7 @@ export default function Forex() {
                 <Chart index={intervalIndex} choose={chooseInterval} frames={snapshot.frames} pip={snapshot.pip} instrument={label(pair)}
                     status={status} analysis={analysis} plan={actionable ? plan : null} />
                 <article>
-                    <div className='fx-row'><strong>5m trade setup</strong><small>Analysis only</small></div>
+                    <div className='fx-row'><strong>5m trade setup</strong><small>Indicative levels</small></div>
                     <h2>{actionable ? plan.side + ' breakout' : 'Wait'}</h2>
                     <p>{!fresh ? 'Live entries paused. Showing the last available market data.'
                         : !result ? 'Waiting for 50 complete candles.'
@@ -123,7 +127,7 @@ export default function Forex() {
                 <p>At least five trends must agree. The 1h, 4h and daily trends cannot oppose the setup. Five-minute highs and lows must move together across two successive ten-bar windows.</p>
                 <p>Zones extend a quarter of the average range from support and resistance, at least one price increment. Two separate tests are required at the breakout level. The last full minute must have at least average quote activity versus the prior ten minutes and more price moves in the setup direction.</p>
                 <p>Only completed candles inform the setup. Long requires close above EMA 20 above EMA 50 and RSI from 55 to below 75. Short requires the reverse trend and RSI above 25 through 45. RSI and true range use simple 14-period averages.</p>
-                <p>The trigger is one price increment outside the last 20 candles. The stop is 1.5 average ranges away, rounded up. The target is twice that distance. Prices refresh every 15 seconds while open. Spreads, slippage and news can change outcomes. No orders are placed.</p>
+                <p>The trigger is one price increment outside the last 20 candles. The stop is 1.5 average ranges away, rounded up. The target is twice that distance. Prices refresh every 15 seconds while open. Spreads, slippage and news can change outcomes. Trading is off until you explicitly start it.</p>
             </details>
         </>}
     </section>;
