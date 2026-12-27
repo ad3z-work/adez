@@ -15,6 +15,13 @@ import CoreStoreProvider from './CoreStoreProvider';
 import i18nInstance from './i18n';
 import './app-root.scss';
 
+// Start independent chunks together. React.lazy still owns error handling and retries
+// an import on demand if the speculative request failed.
+if (typeof window !== 'undefined' && process.env.NODE_ENV !== 'test') {
+    void import('./app-root').catch(() => undefined);
+    void import('./app-content').catch(() => undefined);
+}
+
 const Layout = lazy(() => import('../components/layout'));
 const AppRoot = lazy(() => import('./app-root'));
 

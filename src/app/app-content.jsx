@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useEffect } from 'react';
+import { useLocation } from 'react-router';
 import { observer } from 'mobx-react-lite';
 import { ToastContainer } from 'react-toastify';
 import AuthLoadingWrapper from '@/components/auth-loading-wrapper';
@@ -11,6 +12,7 @@ import TransactionDetailsModal from '@/components/transaction-details';
 import { api_base, ApiHelpers, ServerTime } from '@/external/bot-skeleton';
 import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
 import { useApiBase } from '@/hooks/useApiBase';
+import { primeMarketLists } from '@/services/volatility-markets';
 import useDevMode from '@/hooks/useDevMode';
 import { useStore } from '@/hooks/useStore';
 import useThemeSwitcher from '@/hooks/useThemeSwitcher';
@@ -32,6 +34,24 @@ import '../components/bot-notification/bot-notification.scss';
 // builds (where the BFF strips src/preview/ entirely).
 const PreviewBranding =
     process.env.NEXT_PUBLIC_APP_BUILD === 'true' ? lazy(() => import('../preview/preview-branding')) : null;
+
+// A direct scanner visit needs no editor. Once opened, keep Blockly mounted so
+// switching tabs preserves the workspace, listeners and any running strategy.
+const Workspace = () => {
+    const { hash } = useLocation();
+    const scanner = hash === '#consecutive' || hash === '#alternating';
+    const [mounted, setMounted] = React.useState(!scanner);
+    useEffect(() => {
+        if (!scanner) setMounted(true);
+    }, [scanner]);
+    if (scanner && !mounted) return null;
+    return (
+        <>
+            <BlocklyLoading />
+            <BotBuilder />
+        </>
+    );
+};
 
 const AppContent = observer(() => {
     const [is_api_initialized, setIsApiInitialized] = React.useState(false);
@@ -141,8 +161,9 @@ const AppContent = observer(() => {
         let current = true;
         app.setDBotEngineStores();
         const { active_symbols } = ApiHelpers.setInstance(app.api_helpers_store);
-        active_symbols.retrieveActiveSymbols(true).then(() => {
+        active_symbols.retrieveActiveSymbols(true).then(records => {
             if (!current) return;
+            primeMarketLists(records);
             setStartupFailed(false);
             setIsLoading(false);
         }).catch(() => {
@@ -176,11 +197,10 @@ const AppContent = observer(() => {
             ) : (
                 <AuthLoadingWrapper>
                     <ThemeProvider theme={is_dark_mode_on ? 'dark' : 'light'}>
-                        <BlocklyLoading />
                         <div className='bot-dashboard bot' data-testid='dt_bot_dashboard'>
                             <Audio />
                             <Main />
-                            <BotBuilder />
+                            <Workspace />
                             <BotStopped />
                             <TransactionDetailsModal />
                             <ToastContainer limit={3} draggable={false} />

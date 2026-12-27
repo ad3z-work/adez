@@ -44,12 +44,37 @@ import Dashboard from '../dashboard';
 import RunStrategy from '../dashboard/run-strategy';
 import './main.scss';
 
-const ChartWrapper = lazy(() => import('../chart/chart-wrapper'));
-const Tutorial = lazy(() => import('../tutorials'));
-const AiPage = lazy(() => import('../ai/ai'));
-const DigitEntry = lazy(() => import('../digit-entry/digit-entry'));
-const Consecutive = lazy(() => import('../consecutive/consecutive'));
-const Hedging = lazy(() => import('../hedging/hedging'));
+const pages = {
+    chart: () => import('../chart/chart-wrapper'),
+    tutorial: () => import('../tutorials'),
+    ai: () => import('../ai/ai'),
+    digit_entry: () => import('../digit-entry/digit-entry'),
+    consecutive: () => import('../consecutive/consecutive'),
+    hedging: () => import('../hedging/hedging'),
+};
+const ChartWrapper = lazy(pages.chart);
+const Tutorial = lazy(pages.tutorial);
+const AiPage = lazy(pages.ai);
+const DigitEntry = lazy(pages.digit_entry);
+const Consecutive = lazy(pages.consecutive);
+const Hedging = lazy(pages.hedging);
+
+const tabs = ['dashboard', 'bot_builder', 'ai', 'digit_entry', 'consecutive', 'alternating', 'hedging', 'chart', 'tutorial'];
+const warming = new Set<string>();
+function warmPage(tab: string) {
+    const key = tab === 'alternating' ? 'consecutive' : tab;
+    if (!Object.prototype.hasOwnProperty.call(pages, key) || warming.has(key)) return;
+    warming.add(key);
+    void pages[key]().catch(() => warming.delete(key));
+}
+
+function warmTab(event: React.SyntheticEvent) {
+    if (!(event.target instanceof Element)) return;
+    const tab = event.target.closest('li[id]');
+    if (tab) warmPage(tabs[TAB_IDS.indexOf(tab.id)]);
+}
+
+if (typeof window !== 'undefined' && process.env.NODE_ENV !== 'test') warmPage(window.location.hash.slice(1));
 
 const AppWrapper = observer(() => {
     const { connectionStatus } = useApiBase();
@@ -84,7 +109,7 @@ const AppWrapper = observer(() => {
     const isScanner = [DBOT_TABS.CONSECUTIVE, DBOT_TABS.ALTERNATING].includes(active_tab);
     const showBuilderControls = !isScanner || run_panel.is_running || run_panel.has_open_contract;
     const init_render = React.useRef(true);
-    const hash = ['dashboard', 'bot_builder', 'ai', 'digit_entry', 'consecutive', 'alternating', 'hedging', 'chart', 'tutorial'];
+    const hash = tabs;
     const { isDesktop } = useDevice();
     const location = useLocation();
     const navigate = useNavigate();
@@ -382,7 +407,7 @@ const AppWrapper = observer(() => {
                         'main__container--scrollable-tab': [DBOT_TABS.AI, DBOT_TABS.DIGIT_ENTRY, DBOT_TABS.CONSECUTIVE, DBOT_TABS.ALTERNATING, DBOT_TABS.HEDGING].includes(active_tab),
                     })}
                 >
-                    <div>
+                    <div onPointerOver={warmTab} onFocus={warmTab} onPointerDown={warmTab}>
                         {!isDesktop && left_tab_shadow && <span className='tabs-shadow tabs-shadow--left' />}{' '}
                         <Tabs active_index={active_tab} className='main__tabs' onTabItemClick={handleTabChange} top>
                             <div
