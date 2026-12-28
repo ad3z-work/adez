@@ -51,6 +51,7 @@ const pages = {
     ai: () => import('../ai/ai'),
     digit_entry: () => import('../digit-entry/digit-entry'),
     consecutive: () => import('../consecutive/consecutive'),
+    rise_fall: () => import('../rise-fall/rise-fall'),
     hedging: () => import('../hedging/hedging'),
 };
 const ChartWrapper = lazy(pages.chart);
@@ -59,9 +60,10 @@ const Forex = lazy(pages.forex);
 const AiPage = lazy(pages.ai);
 const DigitEntry = lazy(pages.digit_entry);
 const Consecutive = lazy(pages.consecutive);
+const RiseFall = lazy(pages.rise_fall);
 const Hedging = lazy(pages.hedging);
 
-const tabs = ['dashboard', 'bot_builder', 'forex', 'ai', 'digit_entry', 'consecutive', 'alternating', 'hedging', 'chart', 'tutorial'];
+const tabs = ['dashboard', 'bot_builder', 'forex', 'ai', 'digit_entry', 'consecutive', 'alternating', 'hedging', 'rise_fall', 'chart', 'tutorial'];
 const warming = new Set<string>();
 function warmPage(tab: string) {
     const key = tab === 'alternating' ? 'consecutive' : tab;
@@ -108,7 +110,7 @@ const AppWrapper = observer(() => {
     };
     const { clear } = summary_card;
     const { DASHBOARD, BOT_BUILDER } = DBOT_TABS;
-    const isScanner = [DBOT_TABS.FOREX, DBOT_TABS.CONSECUTIVE, DBOT_TABS.ALTERNATING].includes(active_tab);
+    const isScanner = [DBOT_TABS.RISE_FALL, DBOT_TABS.FOREX, DBOT_TABS.CONSECUTIVE, DBOT_TABS.ALTERNATING].includes(active_tab);
     const showBuilderControls = !isScanner || run_panel.is_running || run_panel.has_open_contract;
     const init_render = React.useRef(true);
     const hash = tabs;
@@ -406,7 +408,7 @@ const AppWrapper = observer(() => {
                     className={classNames('main__container', {
                         'main__container--active': active_tour && active_tab === DASHBOARD && !isDesktop,
                         'main__container--consecutive': isScanner,
-                        'main__container--scrollable-tab': [DBOT_TABS.FOREX, DBOT_TABS.AI, DBOT_TABS.DIGIT_ENTRY, DBOT_TABS.CONSECUTIVE, DBOT_TABS.ALTERNATING, DBOT_TABS.HEDGING].includes(active_tab),
+                        'main__container--scrollable-tab': [DBOT_TABS.RISE_FALL, DBOT_TABS.FOREX, DBOT_TABS.AI, DBOT_TABS.DIGIT_ENTRY, DBOT_TABS.CONSECUTIVE, DBOT_TABS.ALTERNATING, DBOT_TABS.HEDGING].includes(active_tab),
                     })}
                 >
                     <div onPointerOver={warmTab} onFocus={warmTab} onPointerDown={warmTab}>
@@ -468,6 +470,11 @@ const AppWrapper = observer(() => {
                             <div label={<Localize i18n_default_text='Hedging' />} id='id-hedging'>
                                 <Suspense fallback={<ChunkLoader message={localize('Loading Hedgingâ€¦')} />}>
                                     <Hedging />
+                                </Suspense>
+                            </div>
+                            <div label={<Localize i18n_default_text='Rise and Fall' />} id='id-rise-fall'>
+                                <Suspense fallback={<ChunkLoader message={localize('Loading Rise and Fall…')} />}>
+                                    <RiseFall />
                                 </Suspense>
                             </div>
                             <div

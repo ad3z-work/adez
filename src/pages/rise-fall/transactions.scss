@@ -1,0 +1,25 @@
+.fx .rf-transactions {
+    h2 { margin: 0 auto 0 0; font-size: 2rem; }
+    fieldset { align-items: end; }
+    label, select { min-width: 0; max-width: 100%; }
+    .rf-stats {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        margin: 1.2rem 0;
+        gap: 0 1.6rem;
+        div { display: grid; align-content: space-between; gap: .4rem; }
+        dt { font-size: 1.25rem; color: var(--text-general); }
+        dd { font-size: clamp(1.6rem, 2vw, 2.2rem); overflow-wrap: anywhere; }
+    }
+    [data-sign='1'] { color: #11735c; }
+    [data-sign='-1'] { color: #b62f40; }
+    thead th { position: sticky; top: 0; background: var(--general-main-1); }
+    th, td { white-space: nowrap; }
+    @media (max-width: 700px) {
+        .rf-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+}
+.theme--dark .fx .rf-transactions {
+    [data-sign='1'] { color: #53dfbf; }
+    [data-sign='-1'] { color: #ff9191; }
+}

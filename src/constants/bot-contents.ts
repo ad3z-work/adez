@@ -20,14 +20,15 @@ export const DBOT_TABS: TDashboardTabIndex = Object.freeze({
     CONSECUTIVE: 5,
     ALTERNATING: 6,
     HEDGING: 7,
-    CHART: 8,
-    TUTORIAL: 9,
+    RISE_FALL: 8,
+    CHART: 9,
+    TUTORIAL: 10,
 });
 
 export const MAX_STRATEGIES = 10;
 
 export const TAB_IDS = [
-    'id-dbot-dashboard', 'id-bot-builder', 'id-forex', 'id-ai', 'id-digit-entry', 'id-consecutive', 'id-alternating', 'id-hedging', 'id-charts', 'id-tutorials',
+    'id-dbot-dashboard', 'id-bot-builder', 'id-forex', 'id-ai', 'id-digit-entry', 'id-consecutive', 'id-alternating', 'id-hedging', 'id-rise-fall', 'id-charts', 'id-tutorials',
 ];
 
 export const DEBOUNCE_INTERVAL_TIME = 500;
