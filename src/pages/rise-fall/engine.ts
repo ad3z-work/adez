@@ -188,7 +188,7 @@ export class MinuteSession {
             const { buy } = await request(this.api, { buy: proposal.id, price: this.stake });
             if (!buy?.contract_id) throw new Error('Purchase not confirmed.');
             this.purchased?.({ ...risk, side, time: start, stake: paid, id: buy.contract_id });
-            this.message(side + ' open · #' + buy.contract_id + ' · Waiting for settlement');
+            if (this.active) this.message(side + ' open · #' + buy.contract_id + ' · Waiting for settlement');
             if (s.fast && s.side === 'Alternating') {
                 void this.readEntry(buy.contract_id, expiry).then(data => {
                     if (!data || !this.active || this.last !== start || !this.pending || data.payout <= paid) return;

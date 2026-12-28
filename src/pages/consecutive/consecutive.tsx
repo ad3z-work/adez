@@ -142,12 +142,16 @@ const Consecutive = observer(({ alternating = false }: { alternating?: boolean }
                         {editing ? localize('Scanner') : localize('Settings')}
                     </button>
                     {running ? (
-                        <button type='button' className='cs-button cs-stop' onClick={() => session.stop()}>
+                        <button key='stop' type='button' className='cs-button cs-stop' onClick={event => {
+                            event.preventDefault();
+                            session.stop();
+                        }}>
                             <Icon name='stop' size={16} />
                             {localize('Stop bot')}
                         </button>
                     ) : authorized ? (
                         <button
+                            key='start'
                             type='submit'
                             form='cs-settings'
                             className='cs-button cs-primary'

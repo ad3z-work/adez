@@ -410,3 +410,7 @@ Stake and session limits are in account currency. The multiplier applies to the 
 #### Rise and Fall transactions
 
 Full report filters the recorded account history by market, UTC candle date and contract ID across every page. Open trades contribute to total and highest stakes. Net profit, payout, return on settled stake and peak-to-trough drawdown use confirmed results. Win rate excludes break-even trades. Streaks follow chronological order within the filtered records. Level 0 means base stake, and each Martingale increase adds one level. Older records without levels are excluded from the level maximum. Clear trades affects only the filtered, completed trades selected at confirmation and leaves session risk limits unchanged.
+
+### Alternating stop and risk controls
+
+Stop disables entries immediately. Already submitted orders continue settling and Start remains disabled until they resolve. The stop-loss budget includes unresolved stakes. Standard rotation uses settled results. Fast rotation checks live digit estimates and rechecks once payout and settlement data arrive. Unknown payouts are not included as profit. Final results can differ from estimates.

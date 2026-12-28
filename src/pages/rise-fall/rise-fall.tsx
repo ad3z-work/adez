@@ -129,8 +129,8 @@ const RiseFall = observer(() => {
             </select></label>
         </header>
             <div className='fx-row'><strong>{summary.label || 'Session trades'}</strong>
-                {running && side === 'Alternating' && planned && <strong role='status'>Next contract · {planned}</strong>}
-                <span>Net P/L {summary.net.toFixed(places)} · Next stake {running ? summary.next.toFixed(places) : '—'}</span></div>
+                {running && !stopping && side === 'Alternating' && planned && <strong role='status'>Next contract · {planned}</strong>}
+                <span>Net P/L {summary.net.toFixed(places)} · Next stake {running && !stopping ? summary.next.toFixed(places) : '—'}</span></div>
         <Trades key={storage} storage={storage} account={account || ''} currency={currency} places={places} running={running} />
         <div className='fx-grid'>
             <article className='fx-orders'>
@@ -164,7 +164,7 @@ const RiseFall = observer(() => {
                     {estimate && <strong>{estimate} · Awaiting Deriv</strong>}
                     <p role='status'>{status}</p>
                     {running ? <button key='stop' className='fx-stop' type='button' disabled={stopping}
-                        onClick={() => { wait(true); session.current?.stop(); }}>{stopping ? 'Stopping…' : 'Stop trading'}</button>
+                        onClick={() => { wait(true); session.current?.stop(); }}>{stopping ? 'Stopped · settling' : 'Stop trading'}</button>
                         : <button key='start' disabled={!account || !currency || !feed} type='submit'>
                             {!account ? 'Log in to trade' : demo ? 'Start demo trading' : 'Start real-money trading'}</button>}
                 </form>

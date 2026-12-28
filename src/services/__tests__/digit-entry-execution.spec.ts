@@ -413,3 +413,64 @@ test('an open-contract payout can price a live win without waiting for final set
         trades: 0,
     });
 });
+
+const alternating = { consecutive: true, skipStreak: true, rotateAfterLosses: 0, fastExecution: true };
+
+test.each([true, false])('Alternating Stop locks both markets before a late buy reply, fast=%s', async fastExecution => {
+    const { session, tick, buys, settle } = start({ ...alternating, fastExecution });
+    tick(2);
+    session.stop();
+    session.stop();
+    expect(session.getSnapshot()).toMatchObject({ running: false, stopping: true });
+    tick(4, other);
+    await settle(0, -1);
+    tick(2);
+    tick(4, other);
+    expect(buys).toHaveLength(1);
+    expect(session.getSnapshot()).toMatchObject({ running: false, stopping: false, profit: -1, trades: 1 });
+});
+
+test.each([true, false])('Alternating enforces confirmed take profit and never resumes, fast=%s', async fastExecution => {
+    const { session, tick, buys, settle } = start({ ...alternating, fastExecution, takeProfit: 0.9 });
+    tick(2);
+    await settle(0, 0.9);
+    tick(4, other);
+    expect(buys).toHaveLength(1);
+    expect(session.getSnapshot()).toMatchObject({ running: false, profit: 0.9 });
+});
+
+test.each([true, false])('Alternating respects exact stop loss with the next market ready, fast=%s', async fastExecution => {
+    const { session, tick, buys, settle } = start({ ...alternating, fastExecution, stopLoss: 1 });
+    tick(2);
+    tick(1);
+    tick(2, other);
+    expect(session.getSnapshot().running).toBe(!fastExecution);
+    await settle(0, -1);
+    expect(buys).toHaveLength(1);
+    expect(session.getSnapshot()).toMatchObject({ running: false, profit: -1 });
+});
+
+test('Alternating blocks the next market as soon as the winning payout reaches take profit', async () => {
+    const { session, tick, buys, confirm, settle } = start({ ...alternating, takeProfit: 0.9 });
+    tick(2);
+    tick(4);
+    await confirm(0, '1.90');
+    tick(6, other);
+    expect(buys).toHaveLength(1);
+    expect(session.getSnapshot()).toMatchObject({ running: false, liveProfit: 0.9 });
+    await settle(0, 0.9);
+    expect(session.getSnapshot().profit).toBe(0.9);
+});
+
+test('Alternating pauses at a priced target while a second order is unresolved', async () => {
+    const { session, tick, buys, confirm, settle } = start({ ...alternating, multiplier: 1, takeProfit: 0.9 });
+    tick(2);
+    await confirm(0, '1.90');
+    tick(2, other);
+    tick(4);
+    expect(buys).toHaveLength(2);
+    await settle(0, 0.9);
+    expect(session.getSnapshot().running).toBe(false);
+    await settle(1, -1);
+    expect(session.getSnapshot()).toMatchObject({ running: false, profit: -0.1, openOrders: 0 });
+});

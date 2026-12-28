@@ -273,6 +273,9 @@ export class DigitEntrySession {
         if (Number(settings.stake.toFixed(precision)) !== settings.stake) {
             throw new Error(`The stake supports up to ${precision} decimal places in ${currency}.`);
         }
+        if ([settings.takeProfit, settings.stopLoss].some(n => Number(n.toFixed(precision)) !== n)) {
+            throw new Error(`Profit and loss limits support up to ${precision} decimal places in ${currency}.`);
+        }
         const symbols = [...settings.symbols];
         if (settings.rotateAfterLosses !== undefined) symbols.sort(compareVolatility);
         const firstIndex = settings.randomMarkets ? randomMarketIndex(symbols.length) : 0;
@@ -309,6 +312,7 @@ export class DigitEntrySession {
         this.update({ ...initialDigitEntryState, account, settings: this.settings,
             history: this.state.account === account ? this.state.history : [],
             running: true, status: 'Connecting to the live tick feed…' });
+        if (!this.accepting) return;
         this.connectFeed();
         this.refresh = setInterval(() => this.maintain(), 250);
     }
@@ -454,6 +458,7 @@ export class DigitEntrySession {
         } else if (!risk.unpricedOrders && risk.liveProfit + 1e-10 >= this.settings.takeProfit) {
             this.stop('Live profit estimate reached the take-profit target.');
         }
+        return risk;
     }
 
     private invalidateMarket(market: LiveMarket) {
@@ -513,7 +518,7 @@ export class DigitEntrySession {
     }
 
     private receive(raw: string) {
-        if (!this.accepting && !this.orderPending) return;
+        if (!this.accepting) return;
         let message: MarketMessage;
         try { message = JSON.parse(raw); } catch { return; }
         if (message.msg_type === 'active_symbols') {
@@ -577,7 +582,7 @@ export class DigitEntrySession {
         this.pendingTickChecks.delete(market.symbol);
         for (const previousKey of previousKeys) {
             const estimate = this.stakeOutcomes.get(previousKey);
-            if (estimate && !estimate.settled && this.fastExecutionEnabled) {
+            if (estimate && !estimate.settled && this.fastExecutionEnabled && (this.settings.rotateAfterLosses === undefined || this.fastRotation)) {
                 estimate.won = matchesDigitContract(estimate.contract, digit);
             }
         }
@@ -637,12 +642,20 @@ export class DigitEntrySession {
     }
 
     private async enter(market: LiveMarket, trigger: TradeTick, precision: number, previousDigit: number | undefined, contract: DigitContract, entryKeys?: Set<string>) {
+        const risk = this.checkRiskLimits();
+        if (!risk || !this.accepting || !this.sameAccount()) return;
         // A missing result cannot safely be interpreted as a win or loss for martingale sizing.
         // Continuous live ticks resolve this before the next signal, without awaiting a buy reply.
         if (!this.settings.consecutive && Array.from(this.stakeOutcomes.values()).some(outcome =>
             !outcome.settled && outcome.won === undefined)) {
             this.recordBlocked('unconfirmedOrder');
             this.update({ status: 'Waiting for a missing trade result before calculating the next stake.' });
+            return;
+        }
+        // A known target with unpriced exposure pauses entries until the remaining results are priced.
+        if (this.fastRotation && risk.liveProfit >= this.settings.takeProfit) {
+            this.recordBlocked('riskLimit');
+            this.update({ status: 'Checking outstanding trades against take profit.' });
             return;
         }
         const { stake: base, multiplier, after } = this.settings;
@@ -762,8 +775,8 @@ export class DigitEntrySession {
     }
 
     private isBuyRejection(failure: unknown) {
-        const rejection = failure as { msg_type?: string; echo_req?: { buy?: string }; error?: unknown };
-        return rejection?.msg_type === 'buy' && rejection.echo_req?.buy === '1' && Boolean(rejection.error);
+        const rejection = failure as { msg_type?: string; echo_req?: { buy?: string | number }; error?: unknown };
+        return rejection?.msg_type === 'buy' && String(rejection.echo_req?.buy) === '1' && Boolean(rejection.error);
     }
 
     private resolveLateRejection(order: NonNullable<ReturnType<typeof reserveRotationOrder>>, key: string) {
