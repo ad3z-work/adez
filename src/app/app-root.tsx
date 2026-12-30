@@ -8,7 +8,10 @@ import { useStore } from '@/hooks/useStore';
 import { localize } from '@deriv-com/translations';
 import './app-root.scss';
 
-const AppContent = lazy(() => import('./app-content'));
+const loadContent = () => import('./app-content');
+// Start loading navigation in parallel with device-session restoration.
+if (typeof window !== 'undefined' && process.env.NODE_ENV !== 'test') void loadContent().catch(() => undefined);
+const AppContent = lazy(loadContent);
 
 const AppRootLoader = () => {
     return <ChunkLoader message={localize('Loading...')} />;

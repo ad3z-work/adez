@@ -1,3 +1,4 @@
+import '../chart/public-path';
 import { Component, type ReactNode, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { useSmartChartAdaptor } from '@/hooks/useSmartChartAdaptor';

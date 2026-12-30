@@ -198,7 +198,7 @@ class APIBase {
         const hasAccountID = V2GetActiveAccountId();
 
         if (!this.has_active_symbols && !hasAccountID) {
-            this.active_symbols_promise = this.getActiveSymbols().then(() => undefined);
+            this.loadActiveSymbols();
         }
 
         this.initEventListeners();
@@ -373,7 +373,7 @@ class APIBase {
             if (this.has_active_symbols) {
                 this.toggleRunButton(false);
             } else {
-                this.active_symbols_promise = this.getActiveSymbols();
+                this.loadActiveSymbols();
             }
             this.subscribe();
         } catch (e) {
@@ -410,6 +410,17 @@ class APIBase {
         await Promise.all(streamsToSubscribe.map(subscribeToStream));
     }
 
+    loadActiveSymbols = () => {
+        if (this.active_symbols_promise) return this.active_symbols_promise;
+        const pending = this.getActiveSymbols();
+        this.active_symbols_promise = pending;
+        // The prefetch may fail before a consumer subscribes. Allow the next attempt to retry.
+        void pending.catch(() => {
+            if (this.active_symbols_promise === pending) this.active_symbols_promise = null;
+        });
+        return pending;
+    };
+
     getActiveSymbols = async () => {
         if (!this.api) {
             throw new Error('API connection not available for fetching active symbols');
@@ -435,7 +446,6 @@ class APIBase {
                 throw new Error('No active symbols received from API');
             }
 
-            this.has_active_symbols = true;
 
             // Process active symbols using the dedicated service with fallback
             try {
@@ -455,6 +465,7 @@ class APIBase {
                 this.pip_sizes = {};
             }
 
+            this.has_active_symbols = true;
             this.toggleRunButton(false);
             return this.active_symbols;
         } catch (error) {

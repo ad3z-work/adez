@@ -7,7 +7,6 @@ import { botNotification } from '@/components/bot-notification/bot-notification'
 import useLiveChat from '@/components/chat/useLiveChat';
 import ChunkLoader from '@/components/loader/chunk-loader';
 import Button from '@/components/shared_ui/button';
-import { getUrlBase } from '@/components/shared';
 import TransactionDetailsModal from '@/components/transaction-details';
 import { api_base, ApiHelpers, ServerTime } from '@/external/bot-skeleton';
 import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
@@ -18,12 +17,10 @@ import { useStore } from '@/hooks/useStore';
 import useThemeSwitcher from '@/hooks/useThemeSwitcher';
 import { isPreviewMode } from '@/utils/is-preview-mode';
 import { ThemeProvider } from '@deriv-com/quill-ui';
-import { setSmartChartsPublicPath } from '@deriv-com/smartcharts-champion';
 import { localize } from '@deriv-com/translations';
 import Audio from '../components/audio';
 import BlocklyLoading from '../components/blockly-loading';
 import BotStopped from '../components/bot-stopped';
-import BotBuilder from '../pages/bot-builder';
 import Main from '../pages/main';
 import './app.scss';
 import '../components/bot-notification/bot-notification.scss';
@@ -35,27 +32,38 @@ import '../components/bot-notification/bot-notification.scss';
 const PreviewBranding =
     process.env.NEXT_PUBLIC_APP_BUILD === 'true' ? lazy(() => import('../preview/preview-branding')) : null;
 
-// A direct scanner visit needs no editor. Once opened, keep Blockly mounted so
-// switching tabs preserves the workspace, listeners and any running strategy.
-const Workspace = () => {
+const BotBuilder = lazy(() => import('../pages/bot-builder'));
+
+// Keep an opened workspace mounted when switching tabs so running strategies survive.
+const Workspace = ({ ready, delayed, retry }) => {
     const { hash } = useLocation();
-    const scanner = hash === '#forex' || hash === '#consecutive' || hash === '#alternating';
-    const [mounted, setMounted] = React.useState(!scanner);
+    const needsEditor = !hash || hash === '#dashboard' || hash === '#bot_builder' || isPreviewMode();
+    const [mounted, setMounted] = React.useState(false);
     useEffect(() => {
-        if (!scanner) setMounted(true);
-    }, [scanner]);
-    if (scanner && !mounted) return null;
+        if (ready && needsEditor) setMounted(true);
+    }, [ready, needsEditor]);
+    if (!mounted && !needsEditor) return null;
+    if (!ready) {
+        if (hash !== '#bot_builder' && !isPreviewMode()) return null;
+        return delayed ? (
+            <div role='status'>
+                <p>{localize('Waiting for market data. Check your connection or choose another tab.')}</p>
+                <Button secondary onClick={retry}>{localize('Retry')}</Button>
+            </div>
+        ) : <ChunkLoader message={localize('Loading market data…')} />;
+    }
     return (
-        <>
+        <Suspense fallback={null}>
             <BlocklyLoading />
             <BotBuilder />
-        </>
+        </Suspense>
     );
 };
 
 const AppContent = observer(() => {
     const [is_api_initialized, setIsApiInitialized] = React.useState(false);
     const [is_loading, setIsLoading] = React.useState(true);
+    const [attempt, setAttempt] = React.useState(0);
     const [startupFailed, setStartupFailed] = React.useState(false);
 
     const store = useStore();
@@ -129,10 +137,6 @@ const AppContent = observer(() => {
     );
 
     React.useEffect(() => {
-        setSmartChartsPublicPath(getUrlBase('/js/smartcharts/'));
-    }, []);
-
-    React.useEffect(() => {
         // Check if api is initialized and then subscribe to the api messages
         // Also we should only subscribe to the messages once user is logged in
         // And is not already subscribed to the messages
@@ -161,8 +165,12 @@ const AppContent = observer(() => {
         let current = true;
         app.setDBotEngineStores();
         const { active_symbols } = ApiHelpers.setInstance(app.api_helpers_store);
-        active_symbols.retrieveActiveSymbols(true).then(records => {
+        Promise.resolve().then(() => active_symbols.retrieveActiveSymbols(true)).then(records => {
             if (!current) return;
+            if (!records?.length) {
+                setStartupFailed(true);
+                return;
+            }
             primeMarketLists(records);
             setStartupFailed(false);
             setIsLoading(false);
@@ -170,13 +178,21 @@ const AppContent = observer(() => {
             if (current) setStartupFailed(true);
         });
         return () => { current = false; };
-    }, [app, is_api_initialized, connectionStatus, client.is_logged_in, client.loginid]);
+    }, [app, is_api_initialized, connectionStatus, client.is_logged_in, client.loginid, attempt]);
 
     React.useEffect(() => {
         if (!is_loading) return;
-        const timer = window.setTimeout(() => setStartupFailed(true), 20_000);
+        const timer = window.setTimeout(() => setStartupFailed(true), 5000);
         return () => window.clearTimeout(timer);
-    }, [is_loading]);
+    }, [is_loading, attempt]);
+
+    const retry = () => {
+        setStartupFailed(false);
+        setAttempt(n => n + 1);
+        if (connectionStatus !== CONNECTION_STATUS.OPENED) {
+            void api_base.init().catch(() => setStartupFailed(true));
+        }
+    };
 
     if (common?.error) return null;
 
@@ -187,27 +203,18 @@ const AppContent = observer(() => {
                     <PreviewBranding uiReady={!is_loading} />
                 </Suspense>
             )}
-            {is_loading && startupFailed ? (
-                <div className='app-root'>
-                    <p role='status'>{localize('Market data is taking longer than expected.')}</p>
-                    <Button secondary onClick={() => window.location.reload()}>{localize('Retry')}</Button>
-                </div>
-            ) : is_loading ? (
-                <ChunkLoader message={localize('Initializing Deriv Bot account...')} />
-            ) : (
-                <AuthLoadingWrapper>
-                    <ThemeProvider theme={is_dark_mode_on ? 'dark' : 'light'}>
-                        <div className='bot-dashboard bot' data-testid='dt_bot_dashboard'>
-                            <Audio />
-                            <Main />
-                            <Workspace />
-                            <BotStopped />
-                            <TransactionDetailsModal />
-                            <ToastContainer limit={3} draggable={false} />
-                        </div>
-                    </ThemeProvider>
-                </AuthLoadingWrapper>
-            )}
+            <AuthLoadingWrapper>
+                <ThemeProvider theme={is_dark_mode_on ? 'dark' : 'light'}>
+                    <div className='bot-dashboard bot' data-testid='dt_bot_dashboard'>
+                        <Audio />
+                        <Main />
+                        <Workspace ready={!is_loading} delayed={startupFailed} retry={retry} />
+                        <BotStopped />
+                        <TransactionDetailsModal />
+                        <ToastContainer limit={3} draggable={false} />
+                    </div>
+                </ThemeProvider>
+            </AuthLoadingWrapper>
         </React.Fragment>
     );
 });

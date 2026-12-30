@@ -88,8 +88,13 @@ export default class TradingTimes {
                 return;
             }
 
-            const response = await (api_base.api?.send({ trading_times: last_update_date }) ||
-                this.ws?.send({ trading_times: last_update_date }));
+            // Use the existing local schedule fallback if the socket never replies.
+            const request = (api_base.api ?? this.ws).send({ trading_times: last_update_date });
+            let timer;
+            const timeout = new Promise(resolve => {
+                timer = setTimeout(() => resolve(undefined), 5000);
+            });
+            const response = await Promise.race([request, timeout]).finally(() => clearTimeout(timer));
 
             if (response?.error) {
                 this.setTradingTimes();

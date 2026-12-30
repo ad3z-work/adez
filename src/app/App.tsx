@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import React from 'react';
 import { createBrowserRouter, createRoutesFromElements, Route, RouterProvider } from 'react-router';
 import { cleanupUrl, handleOAuthCallback } from '@/external/deriv-core';
@@ -13,17 +13,9 @@ import { isPreviewMode, PREVIEW_BASE_PATH } from '@/utils/is-preview-mode';
 import { localize, TranslationProvider } from '@deriv-com/translations';
 import CoreStoreProvider from './CoreStoreProvider';
 import i18nInstance from './i18n';
+import Layout from '../components/layout';
+import AppRoot from './app-root';
 import './app-root.scss';
-
-// Start independent chunks together. React.lazy still owns error handling and retries
-// an import on demand if the speculative request failed.
-if (typeof window !== 'undefined' && process.env.NODE_ENV !== 'test') {
-    void import('./app-root').catch(() => undefined);
-    void import('./app-content').catch(() => undefined);
-}
-
-const Layout = lazy(() => import('../components/layout'));
-const AppRoot = lazy(() => import('./app-root'));
 
 /**
  * Component wrapper to handle language URL parameter
@@ -45,7 +37,7 @@ const router = createBrowserRouter(
             path='/'
             element={
                 <Suspense
-                    fallback={<ChunkLoader message={localize('Please wait while we connect to the server...')} />}
+                    fallback={<ChunkLoader message={localize('Loading workspace…')} />}
                 >
                     <TranslationProvider defaultLang='EN' i18nInstance={i18nInstance}>
                         <LanguageHandler>

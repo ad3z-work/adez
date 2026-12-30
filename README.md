@@ -414,3 +414,7 @@ Full report filters the recorded account history by market, UTC candle date and 
 ### Alternating stop and risk controls
 
 Stop disables entries immediately. Already submitted orders continue settling and Start remains disabled until they resolve. The stop-loss budget includes unresolved stakes. Standard rotation uses settled results. Fast rotation checks live digit estimates and rechecks once payout and settlement data arrive. Unknown payouts are not included as profit. Final results can differ from estimates.
+
+### Startup and market availability
+
+Navigation loads independently of the Deriv market list. Scanner tabs load their own feeds. Bot Builder waits for market data and offers Retry if startup stalls. Chart assets initialize when a chart is loaded. Reconnecting does not authorize trading on its own. No additional environment variables are needed.

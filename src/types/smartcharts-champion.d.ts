@@ -1,4 +1,5 @@
 declare module '@deriv-com/smartcharts-champion' {
+    export function setSmartChartsPublicPath(path: string): void;
     import { ComponentType } from 'react';
 
     // Core types from SmartChart.md

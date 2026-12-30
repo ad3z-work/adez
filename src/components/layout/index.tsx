@@ -127,21 +127,6 @@ const Layout = observer(() => {
         setIsAuthenticating(false);
     }, [isClientAccountsPopulated, isCallbackPage, clientHasCurrency, currency]);
 
-    // Add a state to track if initial authentication check is complete
-    const [isInitialAuthCheckComplete, setIsInitialAuthCheckComplete] = useState(false);
-
-    // Effect to mark initial auth check as complete after a short delay
-    useEffect(() => {
-        if (!isAuthenticating && !isInitialAuthCheckComplete) {
-            // Wait a bit to ensure all state updates have propagated
-            const timer = setTimeout(() => {
-                setIsInitialAuthCheckComplete(true);
-            }, 500); // Give it enough time to stabilize
-
-            return () => clearTimeout(timer);
-        }
-    }, [isAuthenticating, isInitialAuthCheckComplete]);
-
     return (
         <div
             className={clsx('layout', {
@@ -149,7 +134,7 @@ const Layout = observer(() => {
                 'quick-strategy-active': is_quick_strategy_active && !isDesktop,
             })}
         >
-            {!isCallbackPage && <AppHeader isAuthenticating={isAuthenticating || !isInitialAuthCheckComplete} />}
+            {!isCallbackPage && <AppHeader isAuthenticating={isAuthenticating} />}
             <Body>
                 <Outlet />
             </Body>

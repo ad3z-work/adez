@@ -54,12 +54,7 @@ export default class ActiveSymbols {
         if (api_base.has_active_symbols) {
             this.active_symbols = api_base?.active_symbols ?? [];
         } else {
-            // If promise doesn't exist, trigger the fetch
-            if (!api_base.active_symbols_promise) {
-                api_base.active_symbols_promise = api_base.getActiveSymbols();
-            }
-            // Wait for the promise and use its resolved value
-            const symbols = await api_base.active_symbols_promise;
+            const symbols = await api_base.loadActiveSymbols();
             this.active_symbols = symbols ?? api_base?.active_symbols ?? [];
         }
 

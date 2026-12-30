@@ -1,3 +1,4 @@
+import '../chart/public-path';
 import { useEffect, useState } from 'react';
 import classNames from 'classnames';
 import { observer } from 'mobx-react-lite';
