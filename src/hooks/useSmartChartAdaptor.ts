@@ -62,127 +62,69 @@ export const useSmartChartAdaptor = (): UseSmartChartAdaptorReturn => {
     // Refs to track mounted state and prevent memory leaks
     const isMountedRef = useRef(true);
     const cleanupFunctionsRef = useRef<Array<() => void>>([]);
-    const retryTimeoutRef = useRef<NodeJS.Timeout | null>(null); // Ref to store timeout for cleanup
 
-    // Track mounted state
     useEffect(() => {
         isMountedRef.current = true;
         return () => {
             isMountedRef.current = false;
-
-            // Clear any pending retry timeouts
-            if (retryTimeoutRef.current) {
-                clearTimeout(retryTimeoutRef.current);
-                retryTimeoutRef.current = null;
-            }
         };
     }, []);
 
-    // Initialize adapter - runs once when chart_api.api is available
     useEffect(() => {
-        if (!adapterInitialized && chart_api.api) {
+        let cancelled = false;
+        let retry: ReturnType<typeof setTimeout>;
+        const finish = (failure: Error | null) => {
+            if (cancelled) return;
+            cancelled = true;
+            clearTimeout(deadline);
+            clearTimeout(retry);
+            setError(failure);
+            setIsLoading(false);
+        };
+        const deadline = setTimeout(() => finish(new Error('Deriv chart connection timed out.')), 15000);
+
+        const load = async (instance: SmartchartsChampionAdapter, attempt = 0) => {
             try {
-                const transport = createTransport();
-                const services = createServices();
-                const championAdapter = buildSmartchartsChampionAdapter(transport, services, {
+                const data = await instance.getChartData();
+                if (cancelled) return;
+                if (!data.activeSymbols.length) throw new Error('Deriv market data is unavailable.');
+                setChartData({ activeSymbols: data.activeSymbols, tradingTimes: data.tradingTimes });
+                finish(null);
+            } catch (err) {
+                if (cancelled) return;
+                if (attempt < 10) {
+                    retry = setTimeout(() => void load(instance, attempt + 1), 200);
+                    return;
+                }
+                finish(err instanceof Error ? err : new Error('Failed to load chart data'));
+            }
+        };
+
+        const initialize = async () => {
+            try {
+                // The shared API can still be starting on a direct visit to a chart tab.
+                if (!chart_api.api) await chart_api.init();
+                if (cancelled) return;
+                if (!chart_api.api) throw new Error('Deriv chart connection is unavailable.');
+                const instance = buildSmartchartsChampionAdapter(createTransport(), createServices(), {
                     debug: true,
                     subscriptionTimeout: 30000,
                 });
-
-                if (isMountedRef.current) {
-                    setAdapter(championAdapter);
-                    setAdapterInitialized(true);
-                    setError(null);
-                }
+                setAdapter(instance);
+                setAdapterInitialized(true);
+                void load(instance);
             } catch (err) {
-                if (isMountedRef.current) {
-                    setError(err instanceof Error ? err : new Error('Failed to initialize adapter'));
-                    setIsLoading(false);
-                }
-            }
-        }
-    }, [adapterInitialized]);
-
-    // Load chart data when adapter is initialized
-    useEffect(() => {
-        if (!adapter || !adapterInitialized) return;
-
-        let cancelled = false;
-
-        const loadChartData = async (retryCount = 0, maxRetries = 10, delayMs = 200) => {
-            try {
-                setIsLoading(true);
-                const data = await adapter.getChartData();
-
-                if (!cancelled && isMountedRef.current) {
-                    // Check if activeSymbols is empty and we have retries left
-                    if (data.activeSymbols.length === 0 && retryCount < maxRetries) {
-                        // Clear any existing timeout
-                        if (retryTimeoutRef.current) {
-                            clearTimeout(retryTimeoutRef.current);
-                        }
-
-                        // Wait for the specified delay before retrying
-                        retryTimeoutRef.current = setTimeout(() => {
-                            if (!cancelled && isMountedRef.current) {
-                                loadChartData(retryCount + 1, maxRetries, delayMs);
-                            }
-                        }, delayMs);
-
-                        return;
-                    }
-
-                    setChartData({
-                        activeSymbols: data.activeSymbols,
-                        tradingTimes: data.tradingTimes,
-                    });
-                    setError(null);
-                }
-            } catch (err) {
-                // If we have retries left, try again
-                if (!cancelled && isMountedRef.current && retryCount < maxRetries) {
-                    // Clear any existing timeout
-                    if (retryTimeoutRef.current) {
-                        clearTimeout(retryTimeoutRef.current);
-                    }
-
-                    retryTimeoutRef.current = setTimeout(() => {
-                        if (!cancelled && isMountedRef.current) {
-                            loadChartData(retryCount + 1, maxRetries, delayMs);
-                        }
-                    }, delayMs);
-
-                    return;
-                }
-
-                if (!cancelled && isMountedRef.current) {
-                    setError(err instanceof Error ? err : new Error('Failed to load chart data'));
-                    // Set fallback data to prevent undefined
-                    setChartData({
-                        activeSymbols: [] as ActiveSymbols,
-                        tradingTimes: {} as TradingTimesMap,
-                    });
-                }
-            } finally {
-                if (!cancelled && isMountedRef.current) {
-                    setIsLoading(false);
-                }
+                finish(err instanceof Error ? err : new Error('Failed to initialize adapter'));
             }
         };
 
-        loadChartData();
-
-        // Cleanup function to cancel async operations
+        void initialize();
         return () => {
             cancelled = true;
-
-            // Clear any pending retry timeouts
-            if (retryTimeoutRef.current) {
-                clearTimeout(retryTimeoutRef.current);
-                retryTimeoutRef.current = null;
-            }
+            clearTimeout(deadline);
+            clearTimeout(retry);
         };
-    }, [adapter, adapterInitialized]);
+    }, []);
 
     // Memoized getQuotes function
     const getQuotes: TGetQuotes = useCallback(
@@ -272,7 +214,7 @@ export const useSmartChartAdaptor = (): UseSmartChartAdaptorReturn => {
                     });
                 } else {
                     // Fallback: unsubscribe all via transport
-                    adapter.transport.unsubscribeAll('ticks');
+                    adapter.transport.unsubscribeAll();
                 }
             }
         },
@@ -283,35 +225,21 @@ export const useSmartChartAdaptor = (): UseSmartChartAdaptorReturn => {
     useEffect(() => {
         return () => {
             // Execute all cleanup functions
-            cleanupFunctionsRef.current.forEach(cleanup => {
+            cleanupFunctionsRef.current.splice(0).forEach(cleanup => {
                 try {
                     cleanup();
                 } catch (err) {
                     logger.error('Error during cleanup:', err);
                 }
             });
-            cleanupFunctionsRef.current = [];
-
-            // Unsubscribe from all ticks
-            try {
-                chart_api.api?.forgetAll('ticks');
-            } catch (err) {
-                logger.error('Error forgetting ticks:', err);
-            }
 
             // Clean up adapter subscriptions
             if (adapter?.transport) {
                 try {
-                    adapter.transport.unsubscribeAll('ticks');
+                    adapter.transport.unsubscribeAll();
                 } catch (err) {
                     logger.error('Error unsubscribing from adapter:', err);
                 }
-            }
-
-            // Clear any pending retry timeouts
-            if (retryTimeoutRef.current) {
-                clearTimeout(retryTimeoutRef.current);
-                retryTimeoutRef.current = null;
             }
         };
     }, [adapter]);

@@ -74,6 +74,9 @@ export default memo(function Settings({
     const [rotation, setRotation] = useState(threshold > 1 ? 'custom' : String(threshold));
     const [fast, setFast] = useState(settings?.fastExecution === true);
     const choice = choiceFor(strategy);
+    const [entryMode, setEntryMode] = useState<string>(settings?.streakEntry ?? 'single');
+    const parity = !alternating && !strategy.reverseStreak && (choice === 'DIGITEVEN' || choice === 'DIGITODD');
+    const single = parity && entryMode !== 'repeat';
     return (
         <form
             id='cs-settings'
@@ -214,9 +217,21 @@ export default memo(function Settings({
                             ))}
                         </div>
                     </fieldset>
+                    {parity && (
+                        <label>
+                            {localize('Streak entry')}
+                            <select name='streakEntry' value={entryMode} onChange={event => setEntryMode(event.target.value)}>
+                                <option value='single'>{localize('Once · Recovery off')}</option>
+                                <option value='recover'>{localize('Once · Recovery on')}</option>
+                                <option value='repeat'>{localize('Repeat on wins')}</option>
+                            </select>
+                        </label>
+                    )}
                     <p className='cs-rule'>
                         <Icon name='info' size={16} />
-                        {rule(strategy)}
+                        {single ? localize('After {{count}} consecutive {{side}} digits, trade {{side}} once. Wait for a new streak after a win.', {
+                            count: strategy.streakLength, side: localize(DIGIT_ENTRY_CONTRACTS[strategy.contract]),
+                        }) : rule(strategy)}
                     </p>
                     </>}
                 </div>
@@ -230,6 +245,7 @@ export default memo(function Settings({
                         {riskFields.map(([name, label, defaultValue]) => {
                             const count = name === 'after';
                             const factor = name === 'multiplier';
+                            if (single && (count || (factor && entryMode === 'single'))) return null;
                             return (
                                 <label key={name}>
                                     {localize(label)}
@@ -247,7 +263,10 @@ export default memo(function Settings({
                         })}
                     </div>
                     <p className='cs-help'>
-                        {localize(
+                        {single ? entryMode === 'recover'
+                            ? localize('After a loss, try the opposite side once on the next tick. Each loss increases the next stake, even across fresh streaks. Only a win resets it to the base stake.')
+                            : localize('Every signal uses the base stake. No recovery trade is placed.')
+                        : localize(
                             'A multiplier of 1 keeps stakes fixed. Higher values increase the stake after losses.'
                         )}
                     </p>

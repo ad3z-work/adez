@@ -3,7 +3,7 @@
  * Tests the React hook that manages the SmartCharts Champion adapter
  */
 
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 
 // Mock all dependencies before importing the hook
 const mockBuildAdapter = jest.fn();
@@ -43,6 +43,7 @@ describe('useSmartChartAdaptor', () => {
 
     beforeEach(() => {
         jest.clearAllMocks();
+        (chart_api.init as jest.Mock).mockReset();
 
         // Mock transport
         mockTransport = {
@@ -80,6 +81,7 @@ describe('useSmartChartAdaptor', () => {
     });
 
     afterEach(() => {
+        jest.useRealTimers();
         chart_api.api = null;
     });
 
@@ -111,6 +113,54 @@ describe('useSmartChartAdaptor', () => {
 
             expect(result.current.adapterInitialized).toBe(false);
             expect(result.current.adapter).toBeNull();
+        });
+
+        it('waits for a delayed connection on a direct chart visit', async () => {
+            const api = chart_api.api;
+            chart_api.api = null;
+            let connect!: () => void;
+            (chart_api.init as jest.Mock).mockImplementation(() => new Promise<void>(resolve => {
+                connect = () => {
+                    chart_api.api = api;
+                    resolve();
+                };
+            }));
+            mockAdapter.getChartData.mockResolvedValue({ activeSymbols: [{ symbol: 'frxXAUUSD' }], tradingTimes: {} });
+            const { result } = renderHook(() => useSmartChartAdaptor());
+            expect(result.current.isLoading).toBe(true);
+            expect(mockCreateTransport).not.toHaveBeenCalled();
+            await act(async () => connect());
+            expect(result.current.adapterInitialized).toBe(true);
+            expect(result.current.isLoading).toBe(false);
+            expect(result.current.chartData.activeSymbols).toEqual([{ symbol: 'frxXAUUSD' }]);
+        });
+
+        it('times out a stalled connection and ignores a late result', async () => {
+            jest.useFakeTimers();
+            const api = chart_api.api;
+            chart_api.api = null;
+            let resolve!: () => void;
+            (chart_api.init as jest.Mock).mockReturnValue(new Promise<void>(done => { resolve = done; }));
+            const { result } = renderHook(() => useSmartChartAdaptor());
+            act(() => { jest.advanceTimersByTime(15000); });
+            expect(result.current.isLoading).toBe(false);
+            expect(result.current.error?.message).toMatch(/timed out/);
+            chart_api.api = api;
+            await act(async () => resolve());
+            expect(mockCreateTransport).not.toHaveBeenCalled();
+        });
+
+        it('keeps loading while the symbol list is temporarily empty', async () => {
+            jest.useFakeTimers();
+            mockAdapter.getChartData.mockResolvedValueOnce({ activeSymbols: [], tradingTimes: {} })
+                .mockResolvedValueOnce({ activeSymbols: [{ symbol: 'frxEURUSD' }], tradingTimes: {} });
+            const { result } = renderHook(() => useSmartChartAdaptor());
+            await act(async () => { await Promise.resolve(); });
+            expect(result.current.isLoading).toBe(true);
+            await act(async () => { jest.advanceTimersByTime(200); });
+            expect(result.current.chartData.activeSymbols).toHaveLength(1);
+            expect(result.current.isLoading).toBe(false);
+            expect(result.current.error).toBeNull();
         });
 
         it('should handle initialization errors', async () => {
@@ -200,7 +250,7 @@ describe('useSmartChartAdaptor', () => {
 
             await waitFor(() => {
                 expect(result.current.isLoading).toBe(false);
-            });
+            }, { timeout: 5000 });
 
             expect(result.current.chartData).toEqual({
                 activeSymbols: [],
@@ -445,7 +495,7 @@ describe('useSmartChartAdaptor', () => {
 
             result.current.unsubscribeQuotes({});
 
-            expect(mockAdapter.transport.unsubscribeAll).toHaveBeenCalledWith('ticks');
+            expect(mockAdapter.transport.unsubscribeAll).toHaveBeenCalledWith();
         });
     });
 
@@ -487,21 +537,15 @@ describe('useSmartChartAdaptor', () => {
             mockUnsubscribe1.mockClear();
             mockUnsubscribe2.mockClear();
 
-            // Now test automatic cleanup on unmount
-            // Create new subscriptions
+            mockAdapter.subscribeQuotes.mockReturnValueOnce(mockUnsubscribe1).mockReturnValueOnce(mockUnsubscribe2);
             result.current.subscribeQuotes({ symbol: 'R_50', granularity: 0 }, jest.fn());
             result.current.subscribeQuotes({ symbol: 'R_100', granularity: 60 }, jest.fn());
-
-            // Unmount - this will trigger cleanup of all subscriptions
             unmount();
 
-            // Note: The wrapped functions from the first two subscriptions were already called manually,
-            // so they removed themselves from the cleanup array. Only the last two subscriptions
-            // should be cleaned up automatically.
-            // Since we already used mockReturnValueOnce twice, subsequent calls will return undefined
-            // Let's just verify the global cleanup methods were called
-            expect(chart_api.api?.forgetAll).toHaveBeenCalledWith('ticks');
-            expect(mockAdapter.transport.unsubscribeAll).toHaveBeenCalledWith('ticks');
+            expect(mockUnsubscribe1).toHaveBeenCalledTimes(1);
+            expect(mockUnsubscribe2).toHaveBeenCalledTimes(1);
+            expect(chart_api.api?.forgetAll).not.toHaveBeenCalled();
+            expect(mockAdapter.transport.unsubscribeAll).toHaveBeenCalledWith();
         });
 
         it('should handle cleanup errors gracefully', async () => {

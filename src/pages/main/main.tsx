@@ -1,4 +1,3 @@
-// @ts-nocheck — vendored bot code with known upstream type gaps; see AGENTS.md
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import classNames from 'classnames';
 import { observer } from 'mobx-react-lite';
@@ -11,7 +10,7 @@ import MobileWrapper from '@/components/shared_ui/mobile-wrapper';
 import Tabs from '@/components/shared_ui/tabs/tabs';
 import TradeTypeConfirmationModal from '@/components/trade-type-confirmation-modal';
 import TradingViewModal from '@/components/trading-view-chart/trading-view-modal';
-import { DBOT_TABS, TAB_IDS } from '@/constants/bot-contents';
+import { DBOT_TABS, resolveTabHash, TAB_HASHES, TAB_IDS } from '@/constants/bot-contents';
 import { api_base, updateWorkspaceName } from '@/external/bot-skeleton';
 import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
 import { isDbotRTL } from '@/external/bot-skeleton/utils/workspace';
@@ -47,23 +46,26 @@ import './main.scss';
 const pages = {
     chart: () => import('../chart/chart-wrapper'),
     tutorial: () => import('../tutorials'),
+    forex_5m: () => import('../forex-5m/forex-5m'),
     forex: () => import('../forex/forex'),
-    ai: () => import('../ai/ai'),
+    step_flow: () => import('../step-flow'),
     digit_entry: () => import('../digit-entry/digit-entry'),
     consecutive: () => import('../consecutive/consecutive'),
+    gold: () => import('../gold/gold'),
     rise_fall: () => import('../rise-fall/rise-fall'),
     hedging: () => import('../hedging/hedging'),
 };
 const ChartWrapper = lazy(pages.chart);
 const Tutorial = lazy(pages.tutorial);
+const Forex5m = lazy(pages.forex_5m);
 const Forex = lazy(pages.forex);
-const AiPage = lazy(pages.ai);
+const StepFlow = lazy(pages.step_flow);
 const DigitEntry = lazy(pages.digit_entry);
 const Consecutive = lazy(pages.consecutive);
+const Gold = lazy(pages.gold);
 const RiseFall = lazy(pages.rise_fall);
 const Hedging = lazy(pages.hedging);
 
-const tabs = ['dashboard', 'bot_builder', 'forex', 'ai', 'digit_entry', 'consecutive', 'alternating', 'hedging', 'rise_fall', 'chart', 'tutorial'];
 const warming = new Set<string>();
 function warmPage(tab: string) {
     const key = tab === 'alternating' ? 'consecutive' : tab;
@@ -75,10 +77,10 @@ function warmPage(tab: string) {
 function warmTab(event: React.SyntheticEvent) {
     if (!(event.target instanceof Element)) return;
     const tab = event.target.closest('li[id]');
-    if (tab) warmPage(tabs[TAB_IDS.indexOf(tab.id)]);
+    if (tab) warmPage(TAB_HASHES[TAB_IDS.indexOf(tab.id)]);
 }
 
-if (typeof window !== 'undefined' && process.env.NODE_ENV !== 'test') warmPage(window.location.hash.slice(1));
+if (typeof window !== 'undefined' && process.env.NODE_ENV !== 'test') warmPage(resolveTabHash(window.location.hash));
 
 const AppWrapper = observer(() => {
     const { connectionStatus } = useApiBase();
@@ -106,15 +108,39 @@ const AppWrapper = observer(() => {
     } = run_panel;
     const { is_open } = quick_strategy;
     const { cancel_button_text, ok_button_text, title, message, dismissable, is_closed_on_cancel } = dialog_options as {
-        [key: string]: string;
+        cancel_button_text: string;
+        ok_button_text: string;
+        title: string;
+        message: string;
+        dismissable?: boolean;
+        is_closed_on_cancel?: boolean;
     };
     const { clear } = summary_card;
     const { DASHBOARD, BOT_BUILDER } = DBOT_TABS;
-    const isScanner = [DBOT_TABS.RISE_FALL, DBOT_TABS.FOREX, DBOT_TABS.CONSECUTIVE, DBOT_TABS.ALTERNATING].includes(active_tab);
+    const [forexRunning, setForexRunning] = useState(false);
+    const isScanner = [
+        DBOT_TABS.FOREX_5M, DBOT_TABS.GOLD, DBOT_TABS.RISE_FALL, DBOT_TABS.FOREX,
+        DBOT_TABS.STEP_FLOW, DBOT_TABS.DIGIT_ENTRY, DBOT_TABS.CONSECUTIVE, DBOT_TABS.ALTERNATING, DBOT_TABS.HEDGING,
+    ].includes(active_tab);
     const showBuilderControls = !isScanner || run_panel.is_running || run_panel.has_open_contract;
+    const navigation = React.useRef<HTMLDivElement>(null);
+    const toolbar = React.useRef<HTMLDivElement>(null);
     const init_render = React.useRef(true);
-    const hash = tabs;
     const { isDesktop } = useDevice();
+    React.useLayoutEffect(() => {
+        const controls = toolbar.current;
+        const container = navigation.current;
+        if (!showBuilderControls || !isDesktop || !controls || !container) return;
+        const measure = () => container.style.setProperty('--builder-width', controls.offsetWidth + 'px');
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(controls);
+        return () => {
+            observer.disconnect();
+            container.style.removeProperty('--builder-width');
+        };
+    }, [isDesktop, showBuilderControls]);
+
     const location = useLocation();
     const navigate = useNavigate();
     const [left_tab_shadow, setLeftTabShadow] = useState<boolean>(false);
@@ -157,13 +183,8 @@ const AppWrapper = observer(() => {
     // App Builder embeds the bot at /bot/preview — open the bot builder there by
     // default (instead of the dashboard) when no explicit #tab hash is present.
     const is_preview_mode = window.location.pathname.includes('/preview');
-    let tab_value: number | string = active_tab;
-    const GetHashedValue = (tab: number) => {
-        tab_value = location.hash?.split('#')[1];
-        if (!tab_value) return is_preview_mode ? BOT_BUILDER : tab;
-        return Number(hash.indexOf(String(tab_value)));
-    };
-    const active_hash_tab = GetHashedValue(active_tab);
+    const requestedTab = TAB_HASHES.indexOf(resolveTabHash(location.hash));
+    const active_hash_tab = requestedTab >= 0 ? requestedTab : is_preview_mode ? BOT_BUILDER : active_tab;
 
     // Set up modal state change listener
     React.useEffect(() => {
@@ -320,7 +341,9 @@ const AppWrapper = observer(() => {
         } else {
             // Preserve URL parameters when navigating
             const currentSearch = window.location.search;
-            navigate(`${currentSearch}#${hash[active_tab] || hash[0]}`);
+            const destination = TAB_HASHES[active_tab] || TAB_HASHES[0];
+            const replace = resolveTabHash(location.hash) === destination;
+            navigate(`${currentSearch}#${destination}`, { replace });
         }
         if (active_tour !== '') {
             setActiveTour('');
@@ -344,7 +367,11 @@ const AppWrapper = observer(() => {
 
     React.useEffect(() => {
         const trashcan_init_id = setTimeout(() => {
-            if (active_tab === BOT_BUILDER && Blockly?.derivWorkspace?.trashcan) {
+            if (active_tab !== BOT_BUILDER || typeof Blockly === 'undefined') return;
+            const { derivWorkspace } = Blockly as typeof Blockly & {
+                derivWorkspace?: { trashcan?: { setTrashcanPosition(x: number, y: number): void } };
+            };
+            if (derivWorkspace?.trashcan) {
                 const trashcanY = window.innerHeight - 250;
                 let trashcanX;
                 if (is_drawer_open) {
@@ -352,7 +379,7 @@ const AppWrapper = observer(() => {
                 } else {
                     trashcanX = isDbotRTL() ? 20 : window.innerWidth - 100;
                 }
-                Blockly?.derivWorkspace?.trashcan?.setTrashcanPosition(trashcanX, trashcanY);
+                derivWorkspace.trashcan.setTrashcanPosition(trashcanX, trashcanY);
             }
         }, 100);
 
@@ -403,17 +430,18 @@ const AppWrapper = observer(() => {
     // [/AI]
     return (
         <React.Fragment>
-            <div className='main'>
+            <div className='main' ref={navigation}>
                 <div
                     className={classNames('main__container', {
                         'main__container--active': active_tour && active_tab === DASHBOARD && !isDesktop,
                         'main__container--consecutive': isScanner,
-                        'main__container--scrollable-tab': [DBOT_TABS.RISE_FALL, DBOT_TABS.FOREX, DBOT_TABS.AI, DBOT_TABS.DIGIT_ENTRY, DBOT_TABS.CONSECUTIVE, DBOT_TABS.ALTERNATING, DBOT_TABS.HEDGING].includes(active_tab),
+                        'main__container--scrollable-tab': isScanner,
                     })}
                 >
                     <div onPointerOver={warmTab} onFocus={warmTab} onPointerDown={warmTab}>
                         {!isDesktop && left_tab_shadow && <span className='tabs-shadow tabs-shadow--left' />}{' '}
-                        <Tabs active_index={active_tab} className='main__tabs' onTabItemClick={handleTabChange} top>
+                        <Tabs active_index={active_tab} className='main__tabs' onTabItemClick={handleTabChange}
+                            retained_index={forexRunning ? DBOT_TABS.FOREX_5M : undefined} top>
                             <div
                                 label={
                                     <>
@@ -442,14 +470,20 @@ const AppWrapper = observer(() => {
                                 }
                                 id='id-bot-builder'
                             />
+                            <div label={forexRunning ? <Localize i18n_default_text='Forex 5m · Running' /> :
+                                <Localize i18n_default_text='Forex 5m' />} id='id-forex-5m'>
+                                <Suspense fallback={<ChunkLoader message={localize('Loading Forex 5m…')} />}>
+                                    <Forex5m visible={active_tab === DBOT_TABS.FOREX_5M} onRunning={setForexRunning} />
+                                </Suspense>
+                            </div>
                             <div label={<Localize i18n_default_text='Forex Robot' />} id='id-forex'>
                                 <Suspense fallback={<ChunkLoader message={localize('Loading Forex Robot…')} />}>
                                     <Forex />
                                 </Suspense>
                             </div>
-                            <div label={<Localize i18n_default_text='AI' />} id='id-ai'>
-                                <Suspense fallback={<ChunkLoader message={localize('Loading AI trading…')} />}>
-                                    <AiPage />
+                            <div label={<Localize i18n_default_text='Step Rise/Fall' />} id='id-step-flow'>
+                                <Suspense fallback={<ChunkLoader message={localize('Loading Step Rise/Fall…')} />}>
+                                    <StepFlow />
                                 </Suspense>
                             </div>
                             <div label={<Localize i18n_default_text='Digit Entry' />} id='id-digit-entry'>
@@ -473,8 +507,13 @@ const AppWrapper = observer(() => {
                                 </Suspense>
                             </div>
                             <div label={<Localize i18n_default_text='Rise and Fall' />} id='id-rise-fall'>
-                                <Suspense fallback={<ChunkLoader message={localize('Loading Rise and Fall�')} />}>
+                                <Suspense fallback={<ChunkLoader message={localize('Loading Rise and Fall…')} />}>
                                     <RiseFall />
+                                </Suspense>
+                            </div>
+                            <div label={<Localize i18n_default_text='Gold Scout' />} id='id-gold'>
+                                <Suspense fallback={<ChunkLoader message={localize('Loading Gold Scout...')} />}>
+                                    <Gold />
                                 </Suspense>
                             </div>
                             <div
@@ -530,7 +569,7 @@ const AppWrapper = observer(() => {
                 </div>
             </div>
             <DesktopWrapper>
-                {showBuilderControls && <div className='main__run-strategy-wrapper'>
+                {showBuilderControls && <div className='main__run-strategy-wrapper' ref={toolbar}>
                     <RunStrategy />
                     <RunPanel />
                 </div>}

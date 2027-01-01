@@ -16,6 +16,7 @@ declare module 'react' {
 type TTabsProps = {
     active_icon_color?: string;
     active_index?: number;
+    retained_index?: number;
     background_color?: string;
     bottom?: boolean;
     center?: boolean;
@@ -25,7 +26,7 @@ type TTabsProps = {
     has_active_line?: boolean;
     has_bottom_line?: boolean;
     header_fit_content?: boolean;
-    history: History;
+    history?: { replace(path: string): void; location: { pathname: string } };
     icon_color?: string;
     icon_size?: number;
     is_100vw?: boolean;
@@ -41,6 +42,7 @@ type TTabsProps = {
 const Tabs = ({
     active_icon_color = '',
     active_index = 0,
+    retained_index,
     background_color = '',
     bottom = false,
     center = false,
@@ -66,7 +68,7 @@ const Tabs = ({
     const active_tab_ref = React.useRef<HTMLLIElement>(null);
     const tabs_wrapper_ref = React.useRef<HTMLUListElement>(null);
     const pushHash = (hash: string) => {
-        history.replace(`${history.location.pathname}${window.location.search}#${hash}`);
+        history?.replace(`${history.location.pathname}${window.location.search}#${hash}`);
     };
 
     const setActiveLineStyle = React.useCallback(() => {
@@ -223,7 +225,7 @@ const Tabs = ({
             >
                 {React.Children.map(children, (child, index) => {
                     if (!child) return null;
-                    if (index !== active_tab_index) {
+                    if (index !== active_tab_index && index !== retained_index) {
                         return undefined;
                     }
                     return child.props.children;

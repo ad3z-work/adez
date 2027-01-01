@@ -2,13 +2,13 @@ import { type FormEvent, useMemo, useState, useSyncExternalStore } from 'react';
 import { observer } from 'mobx-react-lite';
 import { useApiBase } from '@/hooks/useApiBase';
 import { useStore } from '@/hooks/useStore';
+import { compareVolatility } from '@/services/alternating';
 import {
     alternatingSession,
     consecutiveSession,
     initialDigitEntryState,
     subscribeToDigitEntry,
 } from '@/services/digit-entry.service';
-import { compareVolatility } from '@/services/alternating';
 import { DEFAULT_PARITY_STREAK } from '@/services/digit-entry-rules';
 import { localize } from '@deriv-com/translations';
 import TradeHistory from '../digit-entry/trade-history';
@@ -72,6 +72,8 @@ const Consecutive = observer(({ alternating = false }: { alternating?: boolean }
                 {
                     ...strategy,
                     consecutive: true,
+                    ...(data.get('streakEntry') === 'recover' ? { streakEntry: 'recover' as const } :
+                        data.get('streakEntry') === 'single' ? { streakEntry: 'single' as const } : {}),
                     ...(alternating && {
                         fastExecution: data.get('execution') === 'fast',
                         rotateAfterLosses: Number(data.get('rotation') === 'custom' ? data.get('rotationCount') : data.get('rotation')),
@@ -81,8 +83,8 @@ const Consecutive = observer(({ alternating = false }: { alternating?: boolean }
                     stake: Number(data.get('stake')),
                     takeProfit: Number(data.get('takeProfit')),
                     stopLoss: Number(data.get('stopLoss')),
-                    multiplier: Number(data.get('multiplier')),
-                    after: Number(data.get('after')),
+                    multiplier: Number(data.get('multiplier') ?? settings?.multiplier ?? 2.1),
+                    after: Number(data.get('after') ?? 1),
                 },
                 account,
                 authData.currency

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { isAiRunActive } from '@/services/ai-run-lock';
 import { setSessionToken as setSessionTokenUtil } from '@/utils/session-token-utils';
 import { useStore } from './useStore';
 
@@ -46,7 +47,7 @@ export const useLocalStorageSync = () => {
             }
 
             // Check if bot is running
-            const isBotRunning = store?.run_panel?.is_running;
+            const isBotRunning = store?.run_panel?.is_running || (event.newValue !== null && isAiRunActive());
 
             if (isBotRunning) {
                 setShowAccountChangeModal(true);

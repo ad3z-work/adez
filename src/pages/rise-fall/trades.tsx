@@ -87,7 +87,7 @@ function Trades({ account, storage, places, currency, running }: {
     return <article className='rf-transactions fx-orders'>
         <div className='fx-row'>
             <h2>Transactions</h2>
-            <small>{account ? account + ' · ' + currency : 'Rise and Fall'} · UTC</small>
+            <small>{account ? account + ' · ' + currency : 'Account history'} · UTC</small>
             <button type='button' aria-expanded={expanded} onClick={() => {
                 if (expanded) { setMarket(''); setDate(''); search(''); resetPage(); }
                 expand(!expanded);
@@ -130,13 +130,15 @@ function Trades({ account, storage, places, currency, running }: {
                     'Entry price', 'Exit price', 'Base stake', 'Multiplier', 'Mode'].map(h =>
                     <th key={h}>{h}</th>)}</tr></thead><tbody>
                     {visible.slice(current * size, (current + 1) * size).map(t => <tr key={t.id}>
-                        <td data-sign={Math.sign(t.profit ?? 0)}><strong>{t.profit === undefined ? Date.now() >= (t.time + 60) * 1000 ? 'Settling' : 'Open'
+                        <td data-sign={Math.sign(t.profit ?? 0)}><strong>{t.profit === undefined ? Date.now() >= (t.time + (t.interval ?? 60)) * 1000 ? 'Settling' : 'Open'
                             : t.profit > 0 ? 'Won' : t.profit < 0 ? 'Lost' : 'Even'}</strong></td>
                         <td data-sign={Math.sign(t.profit ?? 0)}>{t.profit === undefined ? '—' : (t.profit > 0 ? '+' : '') + t.profit.toFixed(places)}</td>
                         <td>{t.market}</td><td>{t.side}</td><td>{t.stake.toFixed(places)}</td>
                         <td>{t.level ?? '—'}</td><td>{t.profit === undefined ? '—' : money(t.stake + t.profit)}</td>
                         <td>{new Date(t.time * 1000).toISOString().slice(0, 16).replace('T', ' ')}</td>
-                        <td>{clock(t.entry)}</td><td>{clock(t.exit)}</td><td>#{t.id}</td>
+                        <td>{clock(t.entry)}</td><td>{clock(t.exit)}
+                            {t.interval === 300 && t.brokerExpiry && t.brokerExpiry !== t.time + 300 &&
+                                <small> · Broker expiry {clock(t.brokerExpiry)}</small>}</td><td>#{t.id}</td>
                         <td>{t.entryPrice ?? '—'}</td><td>{t.exitPrice ?? '—'}</td>
                         <td>{t.base?.toFixed(places) ?? '—'}</td><td>{t.multiplier ? t.multiplier + '×' : '—'}</td>
                         <td>{t.mode ?? '—'}</td>
@@ -148,7 +150,7 @@ function Trades({ account, storage, places, currency, running }: {
             <span>Page {current + 1} of {pages}</span>
             <button disabled={current + 1 >= pages} onClick={() => go(current + 1)}>Older</button>
         </div>}
-        <small>Rise and Fall purchases recorded on this browser across sessions. Times in UTC.</small>
+        <small>Bot purchases recorded on this browser across sessions. Times in UTC.</small>
     </article>;
 }
 

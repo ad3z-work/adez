@@ -4,6 +4,7 @@
  * Tests all XSS protection functions against various attack vectors
  */
 
+import DOMPurify from 'dompurify';
 import {
     encodeHtmlEntities,
     multiPassSanitize,
@@ -197,7 +198,24 @@ describe('XSS Protection', () => {
             expect(typeof result).toBe('string');
         });
 
-        it.todo('should fallback to text sanitization on DOMPurify failure - needs proper DOMPurify mocking');
+        it('falls back to encoded text when DOMPurify cannot sanitize HTML', () => {
+            const input = '<p>Account summary</p>';
+            const failure = new Error('Sanitizer unavailable');
+            const purifier = jest.spyOn(DOMPurify, 'sanitize').mockImplementationOnce(() => {
+                throw failure;
+            });
+            const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+            try {
+                const result = sanitizeHtml(input);
+                expect(purifier).toHaveBeenCalledTimes(1);
+                expect(result).toBe(sanitizeText(input));
+                expect(result).not.toContain('<p>');
+                expect(log).toHaveBeenCalledWith('DOMPurify sanitization failed:', failure);
+            } finally {
+                purifier.mockRestore();
+                log.mockRestore();
+            }
+        });
     });
 
     describe('sanitizeUrlComprehensive', () => {

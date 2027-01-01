@@ -39,6 +39,20 @@
         padding: 0;
     }
 
+    @include desktop-screen {
+        .dc-tabs__list--header--main__tabs {
+            max-width: calc(100% - var(--builder-width, 0px) - 2.4rem);
+            overflow-x: auto;
+            overflow-y: hidden;
+            scrollbar-width: thin;
+        }
+
+        .dc-tabs__list--main__tabs {
+            width: max-content;
+            min-width: 100%;
+        }
+    }
+
     &__container {
         position: relative;
         border: none;

@@ -52,6 +52,12 @@ type TApiBaseApi = {
 
 class APIBase {
     api: TApiBaseApi | null = null;
+    private authorizedConnection?: WebSocket;
+
+    get isCurrentSocketAuthorized() {
+        return !!this.authorizedConnection && this.authorizedConnection === this.api?.connection;
+    }
+
     token: string = '';
     account_id: string = '';
     pip_sizes = {};
@@ -361,6 +367,9 @@ class APIBase {
                 currentClientStore.setWebSocketLoginId(balance.loginid);
             }
 
+            // Global auth state can outlive a socket replacement. Order submissions
+            // must wait for a verified balance response on the new connection.
+            this.authorizedConnection = socketAPI.connection;
             setIsAuthorized(true);
             this.is_authorized = true;
             localStorage.setItem('client_account_details', JSON.stringify(accountList));

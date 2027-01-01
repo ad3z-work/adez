@@ -27,3 +27,18 @@ test('clear removes only selected settled trades and persists across reads', () 
     expect(readHistory('clear-real').rows).toHaveLength(1);
     expect(clearTrades('clear-demo', selected)).toBe(0);
 });
+
+test('splits legacy history by timeframe and clears each page independently', () => {
+    const old = 'rise-fall-v1/test/USD';
+    const forex = 'forex-5m-v1/test/USD';
+    const volatility = 'volatility-1m-v1/test/USD';
+    const trade = { time: 300, stake: 1, side: 'Fall' as const, profit: 1 };
+    saveTrade(old, { ...trade, market: 'Volatility 10', id: 1 });
+    saveTrade(old, { ...trade, market: 'XAUUSD · Gold', interval: 300, id: 2 });
+    expect(readHistory(forex).rows.map(t => t.id)).toEqual([2]);
+    expect(readHistory(volatility).rows.map(t => t.id)).toEqual([1]);
+    clearTrades(forex, new Set([1, 2]));
+    expect(readHistory(forex).rows).toHaveLength(0);
+    expect(readHistory(volatility).rows).toHaveLength(1);
+    expect(readHistory(old).rows).toHaveLength(2);
+});

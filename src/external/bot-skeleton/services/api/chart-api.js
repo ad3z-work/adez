@@ -4,18 +4,18 @@ class ChartAPI {
     api;
     chart_active_symbols = null; // Separate variable for chart-specific symbols
 
-    onsocketclose() {
+    onsocketclose = () => {
         this.reconnectIfNotConnected();
-    }
+    };
 
     init = async (force_create_connection = false) => {
         if (!this.api || force_create_connection) {
             if (this.api?.connection) {
+                this.api.connection.removeEventListener('close', this.onsocketclose);
                 this.api.disconnect();
-                this.api.connection.removeEventListener('close', this.onsocketclose.bind(this));
             }
             this.api = await generateDerivApiInstance();
-            this.api?.connection.addEventListener('close', this.onsocketclose.bind(this));
+            this.api?.connection.addEventListener('close', this.onsocketclose);
 
             // Intercept the send method to filter active_symbols responses for chart
             // this.interceptApiCalls();

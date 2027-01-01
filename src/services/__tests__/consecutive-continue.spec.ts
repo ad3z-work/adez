@@ -101,6 +101,59 @@ afterEach(() => {
     jest.restoreAllMocks();
 });
 
+test.each([1, 2])('carry losses into the next streak and reset only on a win after recovery digit %i', exit => {
+    const { tick, orders } = start({ contract: 'DIGITEVEN', streakEntry: 'recover' });
+    for (const digit of [2, 4, 6, 8, 0, 1, 2, 4, 6, 3, exit]) tick(digit);
+    expect(orders().map(order => [order.parameters.contract_type, order.price])).toEqual([
+        ['DIGITEVEN', 1], ['DIGITEVEN', 1], ['DIGITODD', 2.1],
+    ]);
+    tick(2);
+    tick(4);
+    expect(orders()).toHaveLength(3);
+    tick(6);
+    expect(orders()[3]).toMatchObject({ price: exit === 1 ? 1 : 4.41, parameters: { contract_type: 'DIGITEVEN' } });
+    for (const digit of [8, 1, 2, 4, 6]) tick(digit);
+    expect(orders().slice(4).map(order => order.price)).toEqual([1]);
+});
+
+test('late losses in reverse settlement order preserve the progression until a recovery wins', async () => {
+    const { tick, orders, settle } = start({ streakEntry: 'recover' }, true);
+    for (const digit of [1, 3, 5, 2, 7]) tick(digit);
+    await settle(2, -2.1);
+    await settle(1, -1);
+    for (const digit of [1, 3, 5, 2, 4, 1, 3, 5]) tick(digit);
+    expect(orders().map(order => order.price)).toEqual([1, 2.1, 4.41, 9.26, 1]);
+});
+
+test('live losses transfer across markets before any buy reply while recovery stays on the originating market', () => {
+    const { tick, orders, session } = start({ streakEntry: 'recover' });
+    for (const digit of [1, 3, 5]) tick(digit);
+    for (const digit of [1, 3, 5]) tick(digit, other);
+    expect(orders()).toHaveLength(1);
+    tick(2);
+    tick(2, other);
+    tick(7);
+    expect(session.getSnapshot()).toMatchObject({ openOrders: 2, outstandingStake: 3.1 });
+    for (const digit of [1, 3, 5, 2, 4]) tick(digit, other);
+    for (const digit of [1, 3, 5]) tick(digit);
+    expect(orders().map(order => [order.parameters.underlying_symbol, order.price])).toEqual([
+        [first, 1], [first, 2.1], [other, 4.41], [other, 9.26], [first, 1],
+    ]);
+});
+
+test('a live loss on Continue sizes the next market without waiting for a buy reply', () => {
+    const { tick, orders } = start();
+    for (const digit of [1, 3, 5, 2]) tick(digit);
+    for (const digit of [1, 3, 5]) tick(digit, other);
+    expect(orders()[1]).toMatchObject({ price: 2.1, parameters: { underlying_symbol: other } });
+});
+
+test('recovery off waits after both wins and losses', () => {
+    const { tick, orders } = start({ streakEntry: 'single' });
+    for (const digit of [1, 3, 5, 7, 9, 0, 1, 3, 5, 2]) tick(digit);
+    expect(orders().map(order => order.price)).toEqual([1, 1]);
+});
+
 test.each([
     { contract: 'DIGITODD', wins: [1, 3, 5, 7, 9], loss: 2 },
     { contract: 'DIGITEVEN', wins: [0, 2, 4, 6, 8], loss: 3 },

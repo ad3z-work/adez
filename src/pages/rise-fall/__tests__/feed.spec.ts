@@ -62,3 +62,40 @@ test('pings active feeds and reconnects a stalled feed', () => {
     expect(Socket.sockets).toHaveLength(2);
     stop();
 });
+
+function forexTick(socket: Socket, epoch: number, close: number) {
+    jest.setSystemTime(epoch * 1000);
+    socket.onmessage({ data: JSON.stringify({ ohlc: { symbol: 'frxXAUUSD', granularity: 300, epoch,
+        open_time: Math.floor(epoch / 300) * 300, open: '10', high: '12', low: '8', close: String(close), pip_size: 2 } }) });
+}
+
+test('the last same-second update sets the color, with only one signal per opening', () => {
+    const boundary = jest.fn();
+    const stop = watch('frxXAUUSD', jest.fn(), boundary, jest.fn(), 300);
+    const socket = Socket.sockets[0];
+    forexTick(socket, 599, 11);
+    forexTick(socket, 599, 9);
+    forexTick(socket, 600, 11);
+    forexTick(socket, 600, 9);
+    forexTick(socket, 599, 11);
+    expect(boundary).toHaveBeenCalledTimes(1);
+    expect(boundary).toHaveBeenCalledWith(expect.objectContaining({ epoch: 300, open: 10, close: 9 }), 599, 600, 600, 10);
+    stop();
+});
+
+test.each([[300, 600, 1], [300, 601, 1], [60, 600, 0], [300, 615, 0]])(
+    'reconnect checks history epoch %i and first live time %i before signaling', (epoch, tick, expected) => {
+        const boundary = jest.fn();
+        const stop = watch('frxXAUUSD', jest.fn(), boundary, jest.fn(), 300);
+        Socket.sockets[0].onclose();
+        jest.advanceTimersByTime(1000);
+        const socket = Socket.sockets[1];
+        const bar = { epoch, open: 10, close: 9, high: 12, low: 8 };
+        socket.onmessage({ data: JSON.stringify({ candles: [bar, { ...bar, epoch: 600, close: 11 }] }) });
+        forexTick(socket, tick, 11);
+        forexTick(socket, tick, 11);
+        expect(boundary).toHaveBeenCalledTimes(expected);
+        if (expected) expect(boundary).toHaveBeenCalledWith(bar, null, tick, 600, 10);
+        stop();
+    }
+);

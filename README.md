@@ -1,5 +1,9 @@
 # Deriv Trading Bot
 
+Consecutive shares one Martingale progression across selected volatility markets. Each order uses its own market's next live digit for provisional sizing. Once a sequence ends, another market can use that result before the broker replies. Pending stakes stay reserved against the loss limit, and later settlements correct the progression in purchase order.
+
+In **Consecutive → Continue**, select Even or Odd and choose **Once · Recovery on** for one opposite trade after a live loss. With a three-digit streak, the bot targets digit four and, on a loss, digit five. A primary win waits for the streak to break. After recovery, counting restarts with the following tick. Within a session, every loss increases the next stake across streaks and only a win resets it to base. Recovery defaults to off. Risk limits and missing ticks can prevent entry, and Deriv may settle on a different digit.
+
 A self-hosted, visual trading-bot builder on the Deriv WebSocket API. Drag-and-drop
 strategy building with Blockly, an interactive SmartCharts chart, automated strategy
 execution, and dashboard/tutorials.
@@ -8,6 +12,22 @@ execution, and dashboard/tutorials.
 > which are **Next.js** apps, the bot is a **[Rsbuild](https://rsbuild.dev) + React
 > Router** single-page app. The commands, build output, and environment variables
 > below differ accordingly.
+
+## Step Rise/Fall
+
+Run `npm run dev` and visit [Step Rise/Fall](http://127.0.0.1:4003/#step_flow). This tab replaces AI. The previous `#ai` and `#all` links also open it. It uses the existing Deriv configuration, with no extra environment variables. The chart uses public ticks. Use API Login and a demo account to test trading.
+
+Select a standard Step Index (100 through 500), set a base stake, take profit and stop loss in account currency, then start the session. One-tick Rise or Fall requires at least 8 of the last 12 consecutive price changes, 3 of the last 4 and the last two in the same direction. Missing or stale prices suspend entries. A new quote must match the signal tick and offer at least 85% net payout on a win. Chart intervals only change the visible history. The rule has no demonstrated positive expected return.
+
+**Martingale** defaults to 2.1×. Set 1× for fixed stakes. Each loss multiplies the next stake, rounded to the account currency precision. A win resets it to the base. A 1.00 base with a 2.1× multiplier progresses to 2.10 and then 4.41 after two losses if the loss budget permits. This can increase losses rapidly.
+
+With Martingale enabled the bot needs the previous one-tick outcome before it sizes another order. Fast execution uses the next observed tick after the signal as the expected entry and the following tick as the expected exit. It updates the stake before checking the exit tick for a new signal, even if the purchase has not been acknowledged. If a tick is missing or conflicts with the broker entry, the bot waits for a reliable result. Deriv may process the buy later. Confirmed results replace estimates in purchase order, and a correction cannot resize orders already sent. Refunds and rejected orders do not advance the sequence. Only actual settlements change the profit and loss totals.
+
+Session records show the largest accepted stake and the longest confirmed winning and losing streaks in purchase order. Refunds and rejected orders are ignored. Starting a new session or clearing history resets these records.
+
+Fast execution can send another buy on a new qualifying tick while earlier buys await confirmation or settlement. The default cap is two outstanding stakes, configurable up to three. Turn fast execution off for one at a time. Each stake is reserved before submission. The next buy is blocked if losing every pending order plus that stake would exceed the session loss limit. Take profit and stop loss check settled net results and estimated live P/L on every usable exit tick. Live P/L includes each pending result once using its quoted payout and stake. Deriv may process entries on a different tick. Settlement corrects estimates without restarting a stopped run. Stop blocks further orders immediately, though already submitted contracts still settle and can change final profit. Reconcile uncertain purchases with Deriv before trading again.
+
+The session stays active across app tabs. Keep the browser open and connected. A reload ends local execution and clears the in-memory session, but cannot cancel broker orders. The history shows the latest 100 orders plus any older outstanding ones. A new session resets totals. The app requests explicit confirmation before real-fund sessions. Run the focused tests with `npm test -- --runInBand --coverage=false step-flow bot-contents`. Tests simulate broker responses and send no orders.
 
 ## Prerequisites
 
@@ -121,26 +141,9 @@ If 128 entry ticks are waiting and another arrives, the bot stops and reports
 that it could not keep up. Deriv still controls tick delivery, quote availability,
 order acceptance, settlement, and request limits.
 
-### AI trading
-
-Open **AI** next to **Bot Builder** and connect a Deriv account. Set the base
-stake, take profit, stop loss, and optional martingale multiplier, then press
-**Start**. The scanner ranks fresh Volatility markets by recent relative
-price movement. It checks the quieter half using two historical windows
-and the current contract price. It can
-wait without trading when no candidate qualifies. The win-rate calculation is
-a historical filter and has no guarantee of predicting the next contract.
-
-The bot opens one contract at a time. After a loss, it can consider Over 4,
-Under 5, Even, Odd, Rise, and Fall. A win resets the stake and returns the
-scanner to Rise/Fall. Recovery is capped at three attempts, and the bot checks
-that the next stake fits the remaining session loss budget. **Stop** prevents
-new orders while an existing purchase or contract is being resolved. Leaving
-the AI tab also stops the session.
-
 ### Digit Entry
 
-Open **Digit Entry** next to **AI**. Choose Even, Odd, Over 4, or Under 5 and
+Open **Digit Entry** next to **Step Rise/Fall**. Choose Even, Odd, Over 4, or Under 5 and
 select an entry digit. Use the market checkboxes to choose one or more regular
 or one-second Volatility indices. All markets are selected initially. The session
 subscribes to your selection and submits a one-tick contract on each eligible fresh
@@ -418,3 +421,21 @@ Stop disables entries immediately. Already submitted orders continue settling an
 ### Startup and market availability
 
 Navigation loads independently of the Deriv market list. Scanner tabs load their own feeds. Bot Builder waits for market data and offers Retry if startup stalls. Chart assets initialize when a chart is loaded. Reconnecting does not authorize trading on its own. No additional environment variables are needed.
+
+### Gold Scout
+
+Open #gold with a Deriv demo account and keep the page visible. Each start permits one fixed-stake, five-minute Gold/USD contract. No real-money orders or automatic stake increases. Stop prevents future submissions. Check Deriv for any already submitted order.
+
+At each new five-minute candle the scanner compares the mean of five closes with the preceding fifteen and requires the last completed candle to agree. Up to 3,000 bars are split chronologically. Both halves need at least 100 matching signals and a Wilson lower bound (z = 1.96) above ask divided by payout. Only a fresh demo quote within the first ten seconds can trigger a purchase. The screen can stay idle indefinitely. Historical candle direction is a proxy, not a simulation of broker entry and settlement prices. Serial dependence, changing payouts and execution delays can invalidate the estimate. There is no demonstrated profit guarantee.
+
+### Forex 5m
+
+Open Forex 5m (#forex_5m) next to Bot Builder. XAUUSD is selected by default. Select XAGUSD for silver. Use **Reload chart** above the candles to reconnect the Deriv chart without restarting your trading session or changing the stake. Transactions appear below the chart and settings. Rise and Fall (#rise_fall) now contains only one-minute volatility indices. Each page shows its own trades, including matching transactions from the older shared history. The chart and live strategy use five-minute UTC candles. Start arms the next opening. At every opening the immediately preceding closed candle determines direction. A green candle signals Rise and a red candle signals Fall. A flat candle means no order, with the next stake unchanged. A confirmed win resets the stake and a confirmed loss applies the multiplier. Neither result selects the direction.
+
+At rollover the session prepares quotes for both directions if the final color is still unknown. Only the quote matching the closed candle and confirmed stake can be purchased. If the live update is delayed, the session checks Deriv’s last two five-minute candles, with one retry if needed, and requires both the exact closed interval and the new bar. Live, history and reconnect updates share one order limit per opening. The session skips late or incomplete signals, unavailable quotes and unconfirmed settlements. It never replays a missed entry in the middle of the candle. An uncertain purchase stops the session to prevent duplicates. Keep the tab open and the device awake. Deriv determines actual fill prices, times and contract availability. The Forex group is chart-only because the currency pairs tested did not offer this duration. Volatility indices retain their one-minute settings.
+
+After each win the bot resets to the base stake and keeps the next opening armed unless the profit target has been reached. A dropped chart connection leaves the independent broker history check active. The bot keeps verified settlements through a reconnect and waits for the same account to authorize the replacement socket. If Deriv explicitly rejects a changed price or expired quote during the first 800 ms, the bot can request one replacement for the same direction, stake, opening and expiry. It never retries an ambiguous purchase. The session displays the last skipped opening and its reason when a trade cannot proceed.
+
+Incomplete settlements are checked again before another order. Forex 5m continues across in-app tab changes while the app stays open. A stake that would exceed the remaining stop-loss budget is reduced to that budget. If Deriv rejects a small stake, no order is placed. Logging out, changing accounts, closing or reloading the app ends the session.
+
+The bot listens for settlement and polls if needed. If a five-minute contract settles with a different expiry, Transactions shows the broker expiry. The confirmed result still updates the risk limits and stake.

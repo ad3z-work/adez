@@ -212,3 +212,374 @@ test.each([['Rise', 9, 'PUT', 2.1, -1], ['Fall', 11, 'CALL', 2.1, -1],
         if (actual > 0 && amount > 1) expect(done).toHaveBeenCalledWith(expect.stringMatching(/differed/));
         else expect(done).not.toHaveBeenCalled();
     });
+
+const metal: Settings = { ...settings, symbol: 'frxXAUUSD', side: 'Candle color' };
+
+test('every five-minute contract follows the closed candle and only its stake follows settlement', async () => {
+    expect(validSettings(metal)).toBe(true);
+    expect(validSettings({ ...metal, symbol: 'frxEURUSD' })).toBe(false);
+    const send = jest.fn();
+    const session = new MinuteSession(metal, { send }, () => true, jest.fn(), jest.fn(), jest.fn(), 300);
+    for (const [start, close, contract, stake, profit] of [
+        [600, 9, 'PUT', 1, 0.7], [900, 11, 'CALL', 1, -1], [1200, 11, 'CALL', 2.1, 1.4], [1500, 9, 'PUT', 1, 0.7],
+    ] as const) {
+        send.mockResolvedValueOnce({ proposal: { id: 'p', date_start: start, date_expiry: start + 300,
+            spot_time: start, ask_price: stake } }).mockResolvedValueOnce({ buy: { contract_id: start } })
+            .mockResolvedValueOnce({ proposal_open_contract: { contract_id: start, is_sold: 1,
+                date_expiry: start + 300, profit } });
+        const previous = { ...bar, epoch: start - 300, close };
+        const pending = session.boundary(previous, start - 1, start, start);
+        await session.boundary(previous, start - 1, start, start);
+        await jest.advanceTimersByTimeAsync(300000);
+        await pending;
+        expect(send.mock.calls[send.mock.calls.length - 3][0]).toMatchObject({ underlying_symbol: metal.symbol, amount: stake,
+            contract_type: contract, duration: 5, duration_unit: 'm' });
+    }
+    expect(send).toHaveBeenCalledTimes(12);
+});
+
+test('skips flat, mid-candle and expiry-mismatched five-minute orders', async () => {
+    const send = jest.fn().mockResolvedValue({ proposal: { id: 'p', date_start: 900, date_expiry: 1201,
+        spot_time: 900, ask_price: 1 } });
+    const session = new MinuteSession(metal, { send }, () => true, jest.fn(), jest.fn(), jest.fn(), 300);
+    await session.boundary({ ...bar, epoch: 300, close: 10 }, 599, 600, 600);
+    await session.boundary({ ...bar, epoch: 600 }, 659, 660, 660);
+    expect(send).not.toHaveBeenCalled();
+    await session.boundary({ ...bar, epoch: 600 }, 899, 900, 900);
+    expect(send).toHaveBeenCalledTimes(1);
+});
+
+test('a red close after a losing Fall still buys Fall at the confirmed recovery stake', async () => {
+    let resolveLoss!: (value: unknown) => void;
+    const confirmation = new Promise(resolve => { resolveLoss = resolve; });
+    let quotes = 0;
+    const send = jest.fn(async body => {
+        if (body.proposal) {
+            const start = ++quotes === 1 ? 600 : 900;
+            return { proposal: { id: body.contract_type + start, date_start: start, date_expiry: start + 300,
+                spot_time: start, ask_price: body.amount } };
+        }
+        if (body.buy) return { buy: { contract_id: body.buy === 'PUT600' ? 1 : 2 } };
+        if (body.contract_id === 1) return confirmation;
+        return { proposal_open_contract: { contract_id: 2, is_sold: 1, profit: 1.5, date_expiry: 1200 } };
+    });
+    const session = new MinuteSession(metal, { send: jest.fn().mockImplementation(send) }, () => true,
+        jest.fn(), jest.fn(), jest.fn(), 300);
+    const first = session.boundary({ ...bar, epoch: 300, close: 9 }, 599, 600, 600);
+    await jest.advanceTimersByTimeAsync(300000);
+    const second = session.boundary({ ...bar, epoch: 600, close: 9 }, 899, 900, 900);
+    expect(send.mock.calls.filter(([body]) => body.proposal)).toHaveLength(3);
+    expect(send.mock.calls.filter(([body]) => body.buy)).toHaveLength(1);
+    resolveLoss({ proposal_open_contract: { contract_id: 1, is_sold: 1, profit: -1, date_expiry: 900 } });
+    await first;
+    await jest.advanceTimersByTimeAsync(300000);
+    await second;
+    expect(send.mock.calls.filter(([body]) => body.buy).map(([body]) => body)).toEqual([
+        { buy: 'PUT600', price: 1 }, { buy: 'PUT900', price: 2.1 },
+    ]);
+});
+
+test('a temporary quote failure leaves metals armed for the next opening', async () => {
+    const send = jest.fn().mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({});
+    const done = jest.fn();
+    const session = new MinuteSession(metal, { send }, () => true, jest.fn(), jest.fn(), done, 300);
+    await session.boundary({ ...bar, epoch: 300 }, 599, 600, 600);
+    await session.boundary({ ...bar, epoch: 600 }, 899, 900, 900);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(done).not.toHaveBeenCalled();
+    session.stop();
+    expect(done).toHaveBeenCalledWith('Stopped.');
+});
+
+const opening = (start: number, amount = 1) => ({ proposal: { id: String(start), date_start: start,
+    date_expiry: start + 300, spot_time: start, ask_price: amount } });
+
+test.each(['reply', 'exception'])('metals survive explicit price rejection by %s and preserve progression', async kind => {
+    const send = jest.fn().mockResolvedValueOnce(opening(600)).mockResolvedValueOnce({ buy: { contract_id: 88 } })
+        .mockResolvedValueOnce({}).mockResolvedValueOnce({ proposal_open_contract: {
+            contract_id: 88, date_expiry: 900, profit: -1, is_sold: 1 } }).mockResolvedValueOnce(opening(1200, 2.1));
+    const rejected = { error: { code: 'PriceMoved' } };
+    if (kind === 'reply') send.mockResolvedValueOnce(rejected);
+    else send.mockRejectedValueOnce(rejected);
+    send.mockResolvedValueOnce(opening(1500, 2.1)).mockResolvedValueOnce({ buy: { contract_id: 99 } })
+        .mockResolvedValueOnce({ proposal_open_contract: { contract_id: 99, date_expiry: 1800, profit: 1.6, is_sold: 1 } });
+    const done = jest.fn(), settled = jest.fn();
+    const session = new MinuteSession(metal, { send }, () => true, jest.fn(), settled, done, 300);
+    for (const start of [600, 1200, 1500]) {
+        const order = session.boundary({ ...bar, epoch: start - 300, close: 9 }, start - 1, start, start);
+        await jest.advanceTimersByTimeAsync(301000);
+        await order;
+    }
+    expect(done).not.toHaveBeenCalled();
+    expect(settled).toHaveBeenCalledTimes(2);
+    expect(settled).toHaveBeenLastCalledWith(expect.objectContaining({ id: 99, side: 'Fall', stake: 2.1 }), 0.6, 1);
+    expect(send.mock.calls.filter(([body]) => body.buy)).toHaveLength(3);
+});
+
+test('metals never retry a purchase whose result is unknown', async () => {
+    const send = jest.fn().mockResolvedValueOnce(opening(600)).mockRejectedValueOnce(new Error('Socket lost'));
+    const done = jest.fn();
+    const session = new MinuteSession(metal, { send }, () => true, jest.fn(), jest.fn(), done, 300);
+    await session.boundary({ ...bar, epoch: 300 }, 599, 600, 600);
+    await session.boundary({ ...bar, epoch: 600 }, 899, 900, 900);
+    expect(done).toHaveBeenCalledWith(expect.stringContaining('Check your Deriv account'));
+    expect(send).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+    [0.7, 'CALL', 1], [-1, 'CALL', 2.1],
+] as const)('streamed profit %f releases the prepared %s order when the first chart tick is late', async (profit, side, amount) => {
+    jest.setSystemTime(600000);
+    let receive!: (reply: import('../engine').Reply) => void;
+    const unsubscribe = jest.fn();
+    const send = jest.fn().mockImplementation(body => {
+        if (body.proposal) {
+            const start = Date.now() / 1000;
+            return Promise.resolve({ proposal: { ...opening(start, body.amount).proposal, id: body.contract_type + start } });
+        }
+        if (body.buy) return Promise.resolve({ buy: { contract_id: body.buy === 'PUT600' ? 1 : 2 } });
+        return new Promise(() => undefined);
+    });
+    const session = new MinuteSession(metal, { send, watchSale: (_, callback) => {
+        receive = callback;
+        return unsubscribe;
+    } }, () => true, jest.fn(), jest.fn(), jest.fn(), 300);
+    const first = session.boundary({ ...bar, epoch: 300, close: 9 }, 599, 600, 600);
+    await jest.advanceTimersByTimeAsync(301000);
+    expect(send.mock.calls.filter(([body]) => body.proposal)).toHaveLength(5);
+    const current = { ...bar, epoch: 600 };
+    const second = session.boundary(current, 899, 901, 900);
+    await session.boundary(current, 899, 901, 900);
+    expect(send.mock.calls.filter(([body]) => body.buy)).toHaveLength(1);
+    receive({ proposal_open_contract: { contract_id: 1, is_sold: 1, date_expiry: 900, profit } });
+    await first;
+    await jest.advanceTimersByTimeAsync(0);
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls.filter(([body]) => body.buy).map(([body]) => body)).toEqual([
+        { buy: 'PUT600', price: 1 }, { buy: side + '900', price: amount },
+    ]);
+    session.stop();
+    receive({ proposal_open_contract: { contract_id: 2, is_sold: 1, date_expiry: 1200, profit: 1 } });
+    await second;
+    expect(unsubscribe).toHaveBeenCalledTimes(2);
+});
+
+test('fresh ticks rearm metals after a skipped candle and reconnect without sending duplicate purchases', async () => {
+    jest.setSystemTime(599000);
+    const send = jest.fn().mockImplementation(async body => {
+        if (body.proposal) return opening(Date.now() / 1000);
+        if (body.buy) return { buy: { contract_id: 99 } };
+        return { proposal_open_contract: { contract_id: 99, is_sold: 1, date_expiry: 1200, profit: 0.7 } };
+    });
+    const session = new MinuteSession(metal, { send }, () => true, jest.fn(), jest.fn(), jest.fn(), 300);
+    session.observeTick(599);
+    await jest.advanceTimersByTimeAsync(1000);
+    await session.boundary({ ...bar, epoch: 300, close: 10 }, 599, 600, 600);
+    expect(send.mock.calls.filter(([body]) => body.buy)).toHaveLength(0);
+    session.observeTick(600);
+    session.invalidateFeed();
+    session.observeTick(601);
+    session.observeTick(602);
+    await jest.advanceTimersByTimeAsync(301000);
+    expect(send.mock.calls.filter(([body]) => body.proposal)).toHaveLength(4);
+    const pending = session.boundary({ ...bar, epoch: 600 }, 899, 901, 900);
+    await session.boundary({ ...bar, epoch: 600 }, 899, 901, 900);
+    await jest.advanceTimersByTimeAsync(300000);
+    await pending;
+    expect(send.mock.calls.filter(([body]) => body.buy)).toEqual([[{ buy: '900', price: 1 }]]);
+    session.observeTick(1201);
+    session.stop();
+    const count = send.mock.calls.length;
+    await jest.advanceTimersByTimeAsync(300000);
+    expect(send).toHaveBeenCalledTimes(count);
+});
+
+test('metals cap the recovery stake and stop only at the actual loss limit', () => {
+    expect(afterTrade(metal, -7, 2, -2)).toEqual({ net: -9, next: 1, reason: '' });
+    expect(afterTrade(metal, -9, 1, -1).reason).toBe('Stop loss reached.');
+    expect(afterTrade(metal, -9.95, 0.05, 0.03)).toEqual({ net: -9.92, next: 0.08, reason: '' });
+    expect(afterTrade(metal, 4, 1, 1).reason).toBe('Take profit reached.');
+});
+
+test.each(['win', 'loss'])('continues for 20 trades after a shifted second %s and cleanup failure', async outcome => {
+    jest.setSystemTime(600000);
+    const done = jest.fn(), settled = jest.fn();
+    let id = 0;
+    const send = jest.fn().mockImplementation(async body => {
+        if (body.proposal) {
+            const start = Date.now() / 1000;
+            return { proposal: { ...opening(start, body.amount).proposal, id: body.contract_type + start } };
+        }
+        if (body.buy) return { buy: { contract_id: ++id } };
+        const loss = id % 2 === (outcome === 'loss' ? 0 : 1);
+        return { proposal_open_contract: { contract_id: id, is_sold: 1,
+            date_expiry: 600 + id * 300 + (id === 2 ? 1 : 0), profit: loss ? -1 : 1.5 } };
+    });
+    const session = new MinuteSession({ ...metal, target: 100, loss: 100 }, {
+        send, watchSale: contract => () => { if (contract === 2) throw new Error('Socket replaced'); },
+    }, () => true, jest.fn(), settled, done, 300);
+    for (let i = 0; i < 20; i++) {
+        const start = 600 + i * 300;
+        const pending = session.boundary({ ...bar, epoch: start - 300 }, start - 1, start, start);
+        session.observeTick(start);
+        await jest.advanceTimersByTimeAsync(300000);
+        await pending;
+        expect(done).not.toHaveBeenCalled();
+        expect(settled).toHaveBeenCalledTimes(i + 1);
+    }
+    const orders = send.mock.calls.filter(([body]) => body.buy).map(([body]) => body);
+    expect(orders).toHaveLength(20);
+    expect(orders[2]).toEqual({ buy: 'CALL1200', price: outcome === 'loss' ? 2.1 : 1 });
+    expect(orders.map(order => order.buy)).toEqual(Array.from({ length: 20 }, (_, i) => 'CALL' + (600 + 300 * i)));
+    expect(settled.mock.calls[1][0].brokerExpiry).toBe(1201);
+    session.stop();
+});
+
+test.each([[1, 'Take profit'], [-1, 'Stop loss']] as const)('shifted settlement still applies %s limit', async (profit, reason) => {
+    const done = jest.fn();
+    const send = jest.fn().mockResolvedValueOnce(opening(600)).mockResolvedValueOnce({ buy: { contract_id: 1 } })
+        .mockResolvedValueOnce({ proposal_open_contract: { contract_id: 1, is_sold: 1, profit, date_expiry: 901 } });
+    const session = new MinuteSession({ ...metal, target: 1, loss: 1 }, { send }, () => true, jest.fn(), jest.fn(), done, 300);
+    const pending = session.boundary({ ...bar, epoch: 300 }, 599, 600, 600);
+    await jest.advanceTimersByTimeAsync(300000);
+    await pending;
+    expect(done).toHaveBeenCalledWith(expect.stringContaining(reason));
+});
+
+test('a delayed second settlement releases the third order once with the correct loss stake', async () => {
+    jest.setSystemTime(600000);
+    const done = jest.fn(), settled = jest.fn();
+    let id = 0;
+    const send = jest.fn().mockImplementation(async body => {
+        if (body.proposal) {
+            const start = Date.now() / 1000;
+            return { proposal: { ...opening(start, body.amount).proposal, id: body.contract_type + start } };
+        }
+        if (body.buy) return { buy: { contract_id: ++id } };
+        const expiry = 600 + id * 300 + (id === 2 ? 1 : 0);
+        return { proposal_open_contract: { contract_id: id, is_sold: Date.now() >= expiry * 1000,
+            date_expiry: expiry, profit: id === 2 ? -1 : 0.7 } };
+    });
+    const session = new MinuteSession(metal, { send }, () => true, jest.fn(), settled, done, 300);
+    const enter = (start: number) => session.boundary({ ...bar, epoch: start - 300 }, start - 1, start, start);
+    const first = enter(600);
+    await jest.advanceTimersByTimeAsync(300000);
+    await first;
+    const second = enter(900);
+    await jest.advanceTimersByTimeAsync(300000);
+    const third = enter(1200);
+    await enter(1200);
+    expect(id).toBe(2);
+    await jest.advanceTimersByTimeAsync(1600);
+    await second;
+    expect(id).toBe(3);
+    expect(send).toHaveBeenCalledWith({ buy: 'CALL1200', price: 2.1 });
+    await jest.advanceTimersByTimeAsync(300000);
+    await third;
+    expect(settled).toHaveBeenCalledTimes(3);
+    expect(done).not.toHaveBeenCalled();
+    session.stop();
+});
+
+test.each([9, 11])('recovers a missing live opening from matching five-minute bars, close %i', async close => {
+    jest.setSystemTime(599000);
+    const send = jest.fn(async body => {
+        if (body.proposal) return { proposal: { ...opening(600).proposal, id: body.contract_type } };
+        if (body.ticks_history) return { candles: [{ ...bar, epoch: 300, close }, { ...bar, epoch: 600 }] };
+        if (body.buy) return { buy: { contract_id: 123 } };
+        return { proposal_open_contract: { contract_id: 123, is_sold: 1, profit: 0.8, date_expiry: 900 } };
+    });
+    const session = new MinuteSession({ ...metal, symbol: 'frxXAGUSD' }, { send }, () => true, jest.fn(),
+        jest.fn(), jest.fn(), 300);
+    session.observeTick(599);
+    await jest.advanceTimersByTimeAsync(1600);
+    expect(send).toHaveBeenCalledWith({ ticks_history: 'frxXAGUSD', style: 'candles', granularity: 300, end: 'latest', count: 2 });
+    await session.boundary({ ...bar, epoch: 300, close }, 599, 601, 600);
+    expect(send.mock.calls.filter(([body]) => body.buy)).toEqual([[{ buy: close > 10 ? 'CALL' : 'PUT', price: 1 }]]);
+    session.stop();
+    await jest.advanceTimersByTimeAsync(301000);
+});
+
+test.each(['stop', 'disconnect', 'gap', 'no current bar', 'late', 'flat', 'live first'])(
+    'five-minute recovery cannot create a stale or duplicate purchase after %s', async scenario => {
+        jest.setSystemTime(599000);
+        let resolve!: (reply: import('../engine').Reply) => void;
+        const snapshot = new Promise<import('../engine').Reply>(done => { resolve = done; });
+        const send = jest.fn(async body => {
+            if (body.ticks_history) return snapshot;
+            if (body.proposal) return { proposal: { ...opening(600).proposal, id: body.contract_type } };
+            if (body.buy) return { buy: { contract_id: 1 } };
+            return { proposal_open_contract: { contract_id: 1, is_sold: 1, date_expiry: 900, profit: 0.7 } };
+        });
+        const session = new MinuteSession(metal, { send }, () => true, jest.fn(), jest.fn(), jest.fn(), 300);
+        session.observeTick(599);
+        await jest.advanceTimersByTimeAsync(1500);
+        expect(send).toHaveBeenCalledWith(expect.objectContaining({ ticks_history: metal.symbol }));
+        if (scenario === 'stop') session.stop();
+        if (scenario === 'disconnect') session.invalidateFeed();
+        if (scenario === 'late') await jest.advanceTimersByTimeAsync(3000);
+        if (scenario === 'live first') void session.boundary({ ...bar, epoch: 300, close: 9 }, 599, 600, 600);
+        const history = [{ ...bar, epoch: scenario === 'gap' ? 60 : 300, close: scenario === 'flat' ? 10 : 11 }];
+        if (scenario !== 'no current bar') history.push({ ...bar, epoch: 600 });
+        resolve({ candles: history });
+        await jest.advanceTimersByTimeAsync(10);
+        expect(send.mock.calls.filter(([body]) => body.buy)).toEqual(scenario === 'live first' ? [[{ buy: 'PUT', price: 1 }]] : []);
+        session.stop();
+        await jest.advanceTimersByTimeAsync(301000);
+    }
+);
+
+test('a flat close after a loss waits for a color without discarding the recovery stake', async () => {
+    const send = jest.fn().mockResolvedValueOnce(opening(600)).mockResolvedValueOnce({ buy: { contract_id: 1 } })
+        .mockResolvedValueOnce({ proposal_open_contract: { contract_id: 1, is_sold: 1, date_expiry: 900, profit: -1 } })
+        .mockResolvedValueOnce(opening(1200, 2.1)).mockResolvedValueOnce({ buy: { contract_id: 2 } })
+        .mockResolvedValueOnce({ proposal_open_contract: { contract_id: 2, is_sold: 1, date_expiry: 1500, profit: 1 } });
+    const session = new MinuteSession(metal, { send }, () => true, jest.fn(), jest.fn(), jest.fn(), 300);
+    const first = session.boundary({ ...bar, epoch: 300 }, 599, 600, 600);
+    await jest.advanceTimersByTimeAsync(300000);
+    await first;
+    expect(session.plannedDirection).toBeUndefined();
+    await session.boundary({ ...bar, epoch: 600, close: 10 }, 899, 900, 900);
+    expect(send).toHaveBeenCalledTimes(3);
+    const next = session.boundary({ ...bar, epoch: 900 }, 1199, 1200, 1200);
+    await jest.advanceTimersByTimeAsync(300000);
+    await next;
+    expect(send.mock.calls[3][0]).toMatchObject({ contract_type: 'CALL', amount: 2.1 });
+    expect(send.mock.calls[4][0]).toEqual({ buy: '1200', price: 2.1 });
+    session.stop();
+});
+
+test('arming the following candle does not cancel the current opening check after a feed gap', async () => {
+    jest.setSystemTime(585000);
+    let snapshots = 0;
+    const send = jest.fn(async body => {
+        if (body.proposal) return { proposal: { ...opening(600).proposal, id: body.contract_type } };
+        if (body.ticks_history) {
+            const red = { ...bar, epoch: 300, close: 9 };
+            return { candles: ++snapshots === 1 ? [red] : [red, { ...bar, epoch: 600 }] };
+        }
+        if (body.buy) return { buy: { contract_id: 1 } };
+        return { proposal_open_contract: { contract_id: 1, is_sold: 1, date_expiry: 900, profit: 0.7 } };
+    });
+    const session = new MinuteSession(metal, { send }, () => true, jest.fn(), jest.fn(), jest.fn(), 300);
+    session.observeTick(585);
+    await jest.advanceTimersByTimeAsync(15100);
+    await session.boundary({ ...bar, epoch: 300 }, 585, 600, 600);
+    session.observeTick(600);
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(snapshots).toBe(2);
+    expect(send.mock.calls.filter(([body]) => body.buy)).toEqual([[{ buy: 'PUT', price: 1 }]]);
+    session.stop();
+    await jest.advanceTimersByTimeAsync(300000);
+});
+
+test('a delayed tick stamped at rollover cannot extend a prepared quote deadline', async () => {
+    jest.setSystemTime(599000);
+    const send = jest.fn(async body => body.proposal ? opening(600) : {});
+    const session = new MinuteSession(metal, { send }, () => true, jest.fn(), jest.fn(), jest.fn(), 300);
+    session.observeTick(599);
+    await jest.advanceTimersByTimeAsync(5100);
+    await session.boundary({ ...bar, epoch: 300 }, 599, 600, 600);
+    expect(send.mock.calls.filter(([body]) => body.buy)).toHaveLength(0);
+    session.stop();
+});
